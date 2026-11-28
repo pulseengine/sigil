@@ -103,14 +103,22 @@ fn modified_module_fails_in_every_mode() {
     }
 }
 
-/// A module fused by meld 0.72.0, the first release whose output.hash covers
-/// every byte except the attestation section (meld#701, option A of #396).
-/// Source and regeneration steps: fixtures/meld-0.72.0-fused.input.wat.
-const MELD_0_72_FUSED: &[u8] = include_bytes!("fixtures/meld-0.72.0-fused.wasm");
+/// Modules fused by meld from the same 158-byte input,
+/// fixtures/meld-0.72.0-fused.input.wat, with `--reproducible --memory multi`.
+/// - 0.72.0 is the first release whose output.hash covers every byte except
+///   the attestation section (meld#701, option A of #396). It writes meld's
+///   own attestation JSON.
+/// - 0.73.0 writes wsc-attestation 0.13's TransformationAttestation by default
+///   (meld#709), with tool.parameters and metadata.inputs, and records inputs
+///   by file name (meld#711).
+const MELD_FIXTURES: [(&str, &[u8]); 2] = [
+    ("0.72.0", include_bytes!("fixtures/meld-0.72.0-fused.wasm")),
+    ("0.73.0", include_bytes!("fixtures/meld-0.73.0-fused.wasm")),
+];
 
-/// Write MELD_0_72_FUSED with one bit flipped at `at`, or unchanged for None.
-fn meld_fixture(dir: &Path, name: &str, at: Option<usize>) -> PathBuf {
-    let mut bytes = MELD_0_72_FUSED.to_vec();
+/// Write `module` with one bit flipped at `at`, or unchanged for None.
+fn meld_fixture(dir: &Path, name: &str, module: &[u8], at: Option<usize>) -> PathBuf {
+    let mut bytes = module.to_vec();
     if let Some(at) = at {
         bytes[at] ^= 1;
     }
@@ -119,9 +127,9 @@ fn meld_fixture(dir: &Path, name: &str, at: Option<usize>) -> PathBuf {
     out
 }
 
-/// Offset of the first byte after `needle` in the fixture.
-fn after(needle: &[u8]) -> usize {
-    MELD_0_72_FUSED
+/// Offset of the first byte after `needle` in `module`.
+fn after(module: &[u8], needle: &[u8]) -> usize {
+    module
         .windows(needle.len())
         .position(|w| w == needle)
         .expect("needle present in the meld fixture")
@@ -131,51 +139,70 @@ fn after(needle: &[u8]) -> usize {
 // rivet: verifies REQ-39
 // rivet: verifies REQ-43
 #[test]
-fn meld_0_72_fused_module_verifies() {
-    let dir = workdir("meld-ok");
-    let (ok, text) = verify_chain(&meld_fixture(&dir, "fused.wasm", None), &[]);
-    assert!(ok, "meld 0.72.0's unmodified fused module must verify: {text}");
+fn meld_fused_modules_verify() {
+    for (version, module) in MELD_FIXTURES {
+        let dir = workdir(&format!("meld-ok-{version}"));
+        let (ok, text) = verify_chain(&meld_fixture(&dir, "fused.wasm", module, None), &[]);
+        assert!(ok, "meld {version}'s unmodified fused module must verify: {text}");
+    }
+}
+
+// rivet: verifies REQ-43
+#[test]
+fn meld_0_73_attestation_is_read_as_the_wsc_schema() {
+    let (_, module) = MELD_FIXTURES[1];
+    let dir = workdir("meld-schema");
+    let out = wsc().args(["show-chain", "-i"]).arg(meld_fixture(&dir, "fused.wasm", module, None)).output().unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "show-chain failed on meld 0.73.0 output: {text}");
+    assert!(text.contains("meld v0.73.0") && text.contains("Type: fusion"), "unexpected show-chain output: {text}");
 }
 
 // rivet: verifies REQ-39
 // rivet: verifies REQ-43
 #[test]
-fn meld_0_72_component_provenance_byte_flip_is_rejected() {
-    // meld 0.69.0 left component-provenance out of output.hash; 0.72.0 covers
-    // it. One bit flipped in its payload must break the binding.
-    let dir = workdir("meld-prov");
-    let at = after(b"component-provenance") + 4;
-    let (ok, text) = verify_chain(&meld_fixture(&dir, "prov.wasm", Some(at)), &[]);
-    assert!(!ok, "a component-provenance byte flip was accepted: {text}");
-    assert!(text.contains("does not match the module"), "failed, but not on the hash binding: {text}");
+fn meld_component_provenance_byte_flip_is_rejected() {
+    // meld 0.69.0 left component-provenance out of output.hash; 0.72.0 and
+    // later cover it. One bit flipped in its payload must break the binding.
+    for (version, module) in MELD_FIXTURES {
+        let dir = workdir(&format!("meld-prov-{version}"));
+        let at = after(module, b"component-provenance") + 4;
+        let (ok, text) = verify_chain(&meld_fixture(&dir, "prov.wasm", module, Some(at)), &[]);
+        assert!(!ok, "meld {version}: a component-provenance byte flip was accepted: {text}");
+        assert!(text.contains("does not match the module"), "meld {version}: failed, but not on the hash binding: {text}");
+    }
 }
 
 // rivet: verifies REQ-39
 // rivet: verifies REQ-43
 #[test]
-fn meld_0_72_code_byte_flip_is_rejected() {
+fn meld_code_byte_flip_is_rejected() {
     // The fused body of `add`: local.get 0, local.get 1, i32.add (0x6a), end.
     // 0x6a -> 0x6b (i32.sub) keeps the module valid.
-    let dir = workdir("meld-code");
-    let at = after(&[0x20, 0x00, 0x20, 0x01]);
-    assert_eq!(MELD_0_72_FUSED[at], 0x6a);
-    let (ok, text) = verify_chain(&meld_fixture(&dir, "code.wasm", Some(at)), &[]);
-    assert!(!ok, "a code byte flip was accepted: {text}");
-    assert!(text.contains("does not match the module"), "failed, but not on the hash binding: {text}");
+    for (version, module) in MELD_FIXTURES {
+        let dir = workdir(&format!("meld-code-{version}"));
+        let at = after(module, &[0x20, 0x00, 0x20, 0x01]);
+        assert_eq!(module[at], 0x6a, "meld {version}");
+        let (ok, text) = verify_chain(&meld_fixture(&dir, "code.wasm", module, Some(at)), &[]);
+        assert!(!ok, "meld {version}: a code byte flip was accepted: {text}");
+        assert!(text.contains("does not match the module"), "meld {version}: failed, but not on the hash binding: {text}");
+    }
 }
 
 // rivet: verifies REQ-43
 #[test]
-fn meld_0_72_unsigned_attestation_rejected_when_signatures_required() {
+fn meld_unsigned_attestation_rejected_when_signatures_required() {
     // meld's attestation is unsigned, so the hash binding cannot cover the
     // attestation itself: an edit inside it is caught only by requiring
     // attestation signatures.
-    let dir = workdir("meld-unsigned");
-    let at = after(b"\"imports_resolved\":");
-    for (name, flip) in [("fused.wasm", None), ("att.wasm", Some(at))] {
-        let (ok, text) =
-            verify_chain(&meld_fixture(&dir, name, flip), &["--require-attestation-signatures"]);
-        assert!(!ok, "{name}: an unsigned meld attestation passed --require-attestation-signatures: {text}");
-        assert!(text.contains("unsigned"), "{name}: failed, but not on the missing signature: {text}");
+    for (version, module) in MELD_FIXTURES {
+        let dir = workdir(&format!("meld-unsigned-{version}"));
+        let at = after(module, b"\"imports_resolved\":");
+        for (name, flip) in [("fused.wasm", None), ("att.wasm", Some(at))] {
+            let (ok, text) =
+                verify_chain(&meld_fixture(&dir, name, module, flip), &["--require-attestation-signatures"]);
+            assert!(!ok, "meld {version} {name}: an unsigned attestation passed --require-attestation-signatures: {text}");
+            assert!(text.contains("unsigned"), "meld {version} {name}: failed, but not on the missing signature: {text}");
+        }
     }
 }

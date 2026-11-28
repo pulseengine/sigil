@@ -21,6 +21,11 @@ All notable changes to sigil are documented here. The project follows
   *Falsification:* a meld 0.72.x fused module that `verify-chain` rejects
   unmodified, or accepts with any byte outside its attestation section
   changed.
+- **The same tests run on a meld 0.73.0 fused module.** meld 0.73.0 writes
+  wsc-attestation 0.13's `TransformationAttestation` by default (meld#709).
+  The new fixture comes from the same input and command. `show-chain` reads it
+  as `Type: fusion`, and every case above holds. *Falsification:* a meld
+  0.73.x fused module whose attestation `show-chain` cannot read.
 
 ### Changed
 
