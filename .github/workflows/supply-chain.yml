@@ -1,8 +1,8 @@
 name: Supply Chain Security
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 on:
   # The merge queue: run on the merge-group commit too, so the queue tests
