@@ -136,7 +136,7 @@ jobs:
     # Bazel setup and builds
     - name: Install Nix
       if: matrix.build-system == 'bazel'
-      uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       with:
         nix_path: nixpkgs=channel:nixos-unstable
 
@@ -197,7 +197,7 @@ jobs:
 
     - name: Install wasmtime
       if: matrix.build-system == 'bazel' && matrix.os == 'ubuntu-24.04'
-      uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+      uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
       with:
         tool: wasmtime@50.0.1
 
@@ -463,7 +463,7 @@ jobs:
         toolchain: 1.100.0
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
     - name: Install cargo-llvm-cov
-      uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+      uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
       with:
         tool: cargo-llvm-cov
     - name: Generate coverage (LCOV + HTML)
