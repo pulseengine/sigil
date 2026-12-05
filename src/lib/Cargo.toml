@@ -127,7 +127,7 @@ optional = true
 # 50.x: wasip2 components built by rustc 1.100 import
 # `wasi:cli/exit@0.2.12` `exit-with-code`, which wasmtime < 46.0.0 refuses at
 # instantiate (claim-check.yml's "wasmtime floor" step measures both sides).
-version = "50.0.3"
+version = "51.0.1"
 # Defaults OFF. wasmtime's default `cache` feature pulls in wasmtime-cache and
 # with it zstd 0.13 / zstd-safe 7.2 / zstd-sys 2.0 — which carried RUSTSEC-2026-
 # 0391, -0410 and a dozen zstd-safe use-after-free / double-free / heap-overflow
