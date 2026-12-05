@@ -27,6 +27,19 @@ All notable changes to sigil are documented here. The project follows
   as `Type: fusion`, and every case above holds. *Falsification:* a meld
   0.73.x fused module whose attestation `show-chain` cannot read.
 
+### Security
+
+- **wasmtime 50.0.3 -> 51.0.1 (cranelift 0.137.3 -> 0.138.1).** 50.0.3 is
+  affected by 15 wasmtime advisories: RUSTSEC-2026-0633 to -0648, except
+  -0645. They cover memory corruption on component instantiation, Cranelift
+  overflows and a `table.grow` segfault. The bump covers the root lock,
+  `examples/wasmtime-loader` and the wasmtime CLI that CI uses to run
+  components. wasmtime is an optional dependency of `wsc`, behind the
+  non-default `runtime` feature. The released `wsc` CLI binaries
+  (native and `wsc-cli.wasm`) contain no wasmtime. *Falsification:*
+  `cargo audit` on either lockfile reporting a wasmtime advisory, or
+  `cargo tree -p wsc-cli -i wasmtime` finding wasmtime.
+
 ### Changed
 
 - **`wsc-cli.wasm` is built optimized (`--compilation_mode=opt`): 6.8 MB
