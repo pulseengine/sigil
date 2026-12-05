@@ -1136,7 +1136,7 @@
         "bzlTransitiveDigest": "LbXic0emYXmxnVXOCaVAzvPAFOp2Wqbv+0sXIiTNyFU=",
         "usagesDigest": "emqM1PYh323v+vWnsSpSPInDk9X1UPhZeTva+tSoGnM=",
         "recordedFileInputs": {
-          "@@//Cargo.lock": "aaea155d32ec085e43583c6860f2805340bdddd8f6fc9503e010f9b30187f131",
+          "@@//Cargo.lock": "0a5fab191e313e6cbde7dada90ef8cb24196a81801751c9b8d021fec147f4c86",
           "@@//Cargo.toml": "f929f156aae39b656061e07983ec009d4c481d78185465fa09258a12b99a8629",
           "@@//src/attestation/Cargo.toml": "af85eae34040ff79fc55afecafa6ad75c5d0985ddd7b501cc2e1c02122efada2",
           "@@//src/cli/Cargo.toml": "baab24617ec75e846fff012c29309cb2b34d5afb09b2ae2ff53b6a0b3ccfc406",
