@@ -17,7 +17,7 @@ wsc = { path = "../../src/lib" }
 # zstd 0.13 / zstd-safe 7.3, which carry RUSTSEC-2026-0391 and 13 zstd-safe
 # advisories. The loader never configures a compilation cache. `anyhow` keeps
 # wasmtime::Error convertible into the loader's anyhow::Error.
-wasmtime = { version = "50.0.3", default-features = false, features = ["anyhow", "component-model", "runtime", "cranelift", "std"] }
+wasmtime = { version = "51.0.1", default-features = false, features = ["anyhow", "component-model", "runtime", "cranelift", "std"] }
 anyhow = "1.0"
 env_logger = "0.11"
 log = "0.4"
