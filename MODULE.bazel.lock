@@ -1142,7 +1142,7 @@
           "@@//src/cli/Cargo.toml": "baab24617ec75e846fff012c29309cb2b34d5afb09b2ae2ff53b6a0b3ccfc406",
           "@@//src/component/Cargo.toml": "db0d5a678d060dd50326b210c5d33687815b22e1cd9fd4af3cfb93c09933b5d6",
           "@@//src/dsse/Cargo.toml": "2fd5c8aa9f1c4caa2f125f6d77587a87a911a1e187f11bb276f512d543985195",
-          "@@//src/lib/Cargo.toml": "06963ccb5b5489cbc4a04e03c056c4d21ac25323acfb2bc7b274e534452d5c14",
+          "@@//src/lib/Cargo.toml": "2f8d0d52d3ef69472eb63333d8aa85d4e611bdd54e3011e562f63ff4f65dc54b",
           "@@//src/verify-core/Cargo.toml": "dc4e26f7fc29951da56f04c684eddaee70d649b8c6539efd6460da06400127a0",
           "@@rules_wasm_component++wasm_tool_repositories+wasmsign2_src//Cargo.toml": "fd9646fb96e6ca6dda4420f08e8f238a3ec86ba525ccd4311a6c7e3a398eef99",
           "@@rules_wasm_component+//tools/checksum_updater/Cargo.lock": "746b30ee8fe17129d3aaf016ce69427add7e81e03ec1be2cc20c995f79156aa5",
