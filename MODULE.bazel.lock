@@ -646,7 +646,7 @@
     "@@rules_lean+//lean:extensions.bzl%lean": {
       "general": {
         "bzlTransitiveDigest": "xWCDsrgjR1eNscJlJQNMqFhLpDMbq9p2hefEcKeC+TE=",
-        "usagesDigest": "Nerk4yu+30DGfon655u9bGVD2zJxbFfOO7SRbScSTuY=",
+        "usagesDigest": "yCM61D9/Vf3hJAghZOUVO9oVUy9002K9rZPl7hAFTjI=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -18868,7 +18868,7 @@
     "@@rules_wasm_component+//wasm:extensions.bzl%wasm_toolchain": {
       "general": {
         "bzlTransitiveDigest": "IcsLEoI5OKSUOq+ylenj2AnEP8EXB9Bvpf9tUnjSVZY=",
-        "usagesDigest": "pVUMUeitHAKT+LoT21KP+/LR7w1iUy+/ZEr9TVHenyM=",
+        "usagesDigest": "e/ET7w2LWyqIDYItNzTLp+1ENTsA7iA9EqdbwOeo8kQ=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
