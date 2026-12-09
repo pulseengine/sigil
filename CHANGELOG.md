@@ -5,6 +5,25 @@ All notable changes to sigil are documented here. The project follows
 
 ## [Unreleased]
 
+## [0.13.1] — 2026-12-09
+
+Security patch release: wasmtime 51.0.1 and serde_json 1.0.157. No
+library API, CLI exit contract or signature format changes. A `wsc` 0.13.0
+signature verifies under 0.13.1 as before.
+
+The released `wsc` CLI binaries never contained wasmtime: it is an optional
+dependency of the `wsc` library behind the non-default `runtime` feature. The
+release matters for crates.io consumers. `wsc` 0.13.0 declares `wasmtime =
+"^50.0.3"`, which cannot resolve to 51.0.1. serde_json is in the released
+binaries, and the lock moves it to 1.0.157.
+
+No requirement changes scope in this release. The changes are dependency
+updates, two new test fixtures and a build-mode change, each gated in CI.
+
+*Falsification:* this release is wrong if `cargo audit` on any committed
+lock at the v0.13.1 tag reports a wasmtime or serde_json advisory, or if a
+signature made by `wsc` 0.13.0 fails `wsc verify` under 0.13.1.
+
 ### Added
 
 - **`verify-chain` is tested against a meld 0.72.0 fused module.** meld
@@ -39,6 +58,12 @@ All notable changes to sigil are documented here. The project follows
   (native and `wsc-cli.wasm`) contain no wasmtime. *Falsification:*
   `cargo audit` on either lockfile reporting a wasmtime advisory, or
   `cargo tree -p wsc-cli -i wasmtime` finding wasmtime.
+
+- **serde_json 1.0.151 / 1.0.154 -> 1.0.157 in every lock.** Fixes
+  RUSTSEC-2026-0649, -0650 and -0659. The change is lock-only: the root,
+  `fuzz` and `examples/wasmtime-loader` locks move, and the three
+  `verification/` locks carry no serde_json. *Falsification:* `cargo audit`
+  on any committed lock reporting a serde_json advisory.
 
 ### Changed
 
