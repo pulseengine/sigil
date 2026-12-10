@@ -65,6 +65,21 @@ signature made by `wsc` 0.13.0 fails `wsc verify` under 0.13.1.
   `verification/` locks carry no serde_json. *Falsification:* `cargo audit`
   on any committed lock reporting a serde_json advisory.
 
+### Fixed
+
+- **Bazel builds resolve the same crates as `Cargo.lock`.** #430 and #431
+  updated only the `Cargo.lock` hash in `MODULE.bazel.lock`, so the
+  crate_universe `wsc_deps` hub still resolved serde_json 1.0.151 and libc
+  0.2.186. Bazel builds, `wsc-cli.wasm` included, therefore still used them.
+  The hub is now regenerated from the 0.13.1 `Cargo.lock`, and all 261
+  `wsc_deps` crates match it. *Falsification:* a `wsc_deps__<crate>-<version>`
+  entry in `MODULE.bazel.lock` at the tag whose version differs from
+  `Cargo.lock`.
+- **serde, serde_core and serde_derive 1.0.229 -> 1.0.230.** 1.0.229 is
+  yanked on crates.io. The change is lock-only, in the root, `fuzz` and
+  `examples/wasmtime-loader` locks. *Falsification:* any committed lock
+  holding a yanked serde version at the tag.
+
 ### Changed
 
 - **`wsc-cli.wasm` is built optimized (`--compilation_mode=opt`): 6.8 MB
