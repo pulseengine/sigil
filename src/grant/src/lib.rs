@@ -121,8 +121,8 @@ pub enum GrantError {
     Stale,
     /// The revocation list's `seq` is below the caller's `min_seq`.
     SeqRollback,
-    /// The grant's `sub.agent` or `sub.session` is not the presenting
-    /// session the enforcer authenticated.
+    /// The grant's `sub.agent`, `sub.session` or `sub.host` is not the
+    /// presenting session the enforcer authenticated.
     Subject,
     /// A grant event names an enforcer or host other than the one its
     /// enforcer-report key is bound to in the key list.
@@ -680,6 +680,10 @@ pub struct Expect {
     pub agent: String,
     /// The session presenting the grant, as the enforcer authenticated it.
     pub session: String,
+    /// The host the presenting session runs on, as the enforcer authenticated
+    /// it. Not `host`: a zwinger on one host serves sessions from another.
+    /// Session ids are named per host, so the host completes the subject.
+    pub subject_host: String,
     /// For kiln: this instance's `sha256:<64 hex>` digest.
     pub instance_digest: Option<String>,
 }
@@ -808,8 +812,8 @@ fn check_claims(c: &GrantClaims) -> Result<(), GrantError> {
 /// Order: envelope and payloadType, exactly one signature, a grant-signer
 /// key from `keys` valid at `now`, the signature, payload size, strict
 /// parsing, the v1 rules, claims `kid` equal to the keyid, the time window
-/// with [`CLOCK_SKEW_SECS`], the audience, the subject (`sub.agent` and
-/// `sub.session` against the presenting session in `expect`), and for kiln
+/// with [`CLOCK_SKEW_SECS`], the audience, the subject (`sub.agent`,
+/// `sub.session` and `sub.host` against the presenting session in `expect`), and for kiln
 /// the instance digest. Returns the claims; the jti use counter, revocation
 /// lookup, scope matching and any policy on `act` are the caller's.
 pub fn verify_grant(
@@ -834,7 +838,10 @@ pub fn verify_grant(
     if claims.aud.enforcer != expect.enforcer || claims.aud.host != expect.host {
         return Err(GrantError::Audience);
     }
-    if claims.sub.agent != expect.agent || claims.sub.session != expect.session {
+    if claims.sub.agent != expect.agent
+        || claims.sub.session != expect.session
+        || claims.sub.host != expect.subject_host
+    {
         return Err(GrantError::Subject);
     }
     if claims.aud.enforcer == Enforcer::Kiln {

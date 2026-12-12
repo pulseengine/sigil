@@ -98,6 +98,7 @@ impl Fx {
             host: "h1".into(),
             agent: "sigil".into(),
             session: "s1".into(),
+            subject_host: "h1".into(),
             instance_digest: None,
         }
     }
@@ -839,6 +840,37 @@ fn neg_wrong_subject() {
         verify_grant(&env, &fx.keys(), &other_agent, NOW),
         Err(GrantError::Subject)
     );
+    // Session ids are named per host: the same agent and session on
+    // another host is another subject.
+    let other_subject_host = Expect {
+        subject_host: "h2".into(),
+        ..fx.expect()
+    };
+    assert_eq!(
+        verify_grant(&env, &fx.keys(), &other_subject_host, NOW),
+        Err(GrantError::Subject)
+    );
+    // A proxied grant: the subject on h9, the enforcer on h1.
+    let proxied = with(fx.grant_json(), &["sub", "host"], json!("h9"));
+    let penv = sign(&fx.signer, payload_types::GRANT, &proxied);
+    let from_h9 = Expect {
+        subject_host: "h9".into(),
+        ..fx.expect()
+    };
+    assert!(verify_grant(&penv, &fx.keys(), &from_h9, NOW).is_ok());
+    // The same proxied grant presented from any other host is refused: no
+    // claim or presenter input skips the comparison.
+    for host in ["h1", "h2"] {
+        let elsewhere = Expect {
+            subject_host: host.into(),
+            ..fx.expect()
+        };
+        assert_eq!(
+            verify_grant(&penv, &fx.keys(), &elsewhere, NOW),
+            Err(GrantError::Subject),
+            "proxied grant accepted from {host}"
+        );
+    }
     let other_session = Expect {
         session: "s2".into(),
         ..fx.expect()

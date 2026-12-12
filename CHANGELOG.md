@@ -43,8 +43,9 @@ All notable changes to sigil are documented here. The project follows
   (a list without it is rejected), and `verify_grant_event` rejects an event
   in another enforcer's or host's name.
   `verify_grant` also binds the subject: `Expect` carries the presenting
-  `agent` and `session`, and a grant whose `sub` names another is rejected
-  (`GrantError::Subject`).
+  `agent`, `session` and `subject_host`, and a grant whose `sub` names another
+  is rejected (`GrantError::Subject`). A proxied grant, with the subject on one
+  host and the enforcer on another, verifies.
   *Falsification:* a grant accepted with a bad signature, a wrong payload
   type, an unknown or wrong-purpose kid, a key list below `min_version`
   or signed by an unpinned root, an unknown or duplicate field, `now`
