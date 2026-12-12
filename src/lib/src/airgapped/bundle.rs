@@ -6,8 +6,12 @@
 use crate::error::WSError;
 use serde::{Deserialize, Serialize};
 
-/// Current trust bundle format version
-pub const TRUST_BUNDLE_FORMAT_VERSION: u8 = 1;
+/// Current trust bundle format version.
+///
+/// 2 adds the optional `grant_key_list` (REQ-47). Version 1 bundles still
+/// parse: the field defaults to `None` and is omitted when serialized, so a
+/// bundle without it keeps its JSON and `bundle_id`.
+pub const TRUST_BUNDLE_FORMAT_VERSION: u8 = 2;
 
 /// Maximum grace period: 365 days (in seconds)
 ///
@@ -63,6 +67,13 @@ pub struct TrustBundle {
     /// be rejected even if otherwise valid. Hex-encoded.
     #[serde(default)]
     pub revocations: Vec<String>,
+
+    /// Root-signed approval-grant key list (payload type
+    /// `application/vnd.pulseengine.keylist.v1+json`), carried verbatim.
+    /// Verify it with `wsc_grant::verify_key_list` against the pinned root;
+    /// this crate does not interpret it (DD-14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_key_list: Option<crate::dsse::DsseEnvelope>,
 }
 
 impl TrustBundle {
@@ -86,6 +97,7 @@ impl TrustBundle {
             certificate_authorities: Vec::new(),
             transparency_logs: Vec::new(),
             revocations: Vec::new(),
+            grant_key_list: None,
         }
     }
 
@@ -523,5 +535,32 @@ mod tests {
         // Wrong key should fail
         let result = signed.verify(keypair2.pk.as_ref());
         assert!(result.is_err());
+    }
+
+    // rivet: verifies REQ-47
+    #[test]
+    fn test_format_1_bundle_without_grant_key_list_parses() {
+        let mut v = serde_json::to_value(TrustBundle::new(3, 30)).unwrap();
+        v["format_version"] = serde_json::json!(1);
+        assert!(v.get("grant_key_list").is_none(), "empty field must not serialize");
+        let parsed = TrustBundle::from_json(&serde_json::to_vec(&v).unwrap()).unwrap();
+        assert_eq!(parsed.format_version, 1);
+        assert!(parsed.grant_key_list.is_none());
+    }
+
+    // rivet: verifies REQ-47
+    #[test]
+    fn test_grant_key_list_round_trips_verbatim() {
+        let env = crate::dsse::DsseEnvelope::unsigned(
+            br#"{"v":1}"#,
+            "application/vnd.pulseengine.keylist.v1+json",
+        );
+        let mut bundle = TrustBundle::new(4, 30);
+        bundle.grant_key_list = Some(env.clone());
+        let back = TrustBundle::from_json(&bundle.to_json().unwrap()).unwrap();
+        let got = back.grant_key_list.unwrap();
+        assert_eq!(got.payload, env.payload);
+        assert_eq!(got.payload_type, env.payload_type);
+        assert_eq!(bundle.format_version, TRUST_BUNDLE_FORMAT_VERSION);
     }
 }
