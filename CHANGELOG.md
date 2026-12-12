@@ -46,6 +46,12 @@ All notable changes to sigil are documented here. The project follows
   `agent`, `session` and `subject_host`, and a grant whose `sub` names another
   is rejected (`GrantError::Subject`). A proxied grant, with the subject on one
   host and the enforcer on another, verifies.
+  Every key-list entry and the root pin carry a required `alg` (v1:
+  `ed25519` only; others are `GrantError::UnsupportedAlg`), public keys are
+  sized per alg (`PublicKey`), and kid = first 8 bytes of
+  SHA-256(alg || 0x00 || key), so a post-quantum or hybrid key list can come
+  as keylist v2 without breaking v1 verifiers. Known answer: the RFC 8032
+  test-1 public key has kid `40302329e41f3cc7`.
   *Falsification:* a grant accepted with a bad signature, a wrong payload
   type, an unknown or wrong-purpose kid, a key list below `min_version`
   or signed by an unpinned root, an unknown or duplicate field, `now`

@@ -35,7 +35,7 @@ fn sign_as(kp: &KeyPair, keyid: Option<String>, payload_type: &str, payload: &[u
 fn sign(kp: &KeyPair, payload_type: &str, v: &Value) -> Vec<u8> {
     sign_as(
         kp,
-        Some(kid(&pk(kp))),
+        Some(kid(&PublicKey::Ed25519(pk(kp)))),
         payload_type,
         &serde_json::to_vec(v).unwrap(),
     )
@@ -56,11 +56,11 @@ impl Fx {
         }
     }
     fn root_key(&self) -> RootKey {
-        RootKey::new(pk(&self.root))
+        RootKey::new(PublicKey::Ed25519(pk(&self.root)))
     }
     fn key_entry(kp: &KeyPair, purpose: &str) -> Value {
         let mut e = {
-            json!({"kid": kid(&pk(kp)), "purpose": purpose, "public_key": hex(&pk(kp)),
+            json!({"kid": kid(&PublicKey::Ed25519(pk(kp))), "alg": "ed25519", "purpose": purpose, "public_key": hex(&pk(kp)),
                "not_before": NOW - 1000, "not_after": NOW + 100_000})
         };
         if purpose == "enforcer-report" {
@@ -89,7 +89,7 @@ impl Fx {
             "kind": "timed", "basis": {"type": "answer", "id": "q-1"},
             "use_limit": 3, "on_lapse": "refuse",
             "iat": NOW - 10, "nbf": NOW - 10, "exp": NOW + 3600,
-            "jti": JTI, "kid": kid(&pk(&self.signer))
+            "jti": JTI, "kid": kid(&PublicKey::Ed25519(pk(&self.signer)))
         })
     }
     fn expect(&self) -> Expect {
@@ -111,7 +111,7 @@ impl Fx {
         )
     }
     fn revocations_json(&self) -> Value {
-        json!({"v": 1, "iss": "warte-1", "kid": kid(&pk(&self.signer)), "seq": 7, "iat": NOW - 5,
+        json!({"v": 1, "iss": "warte-1", "kid": kid(&PublicKey::Ed25519(pk(&self.signer))), "seq": 7, "iat": NOW - 5,
                "revoked": [{"jti": JTI, "exp": NOW + 3600}]})
     }
 }
@@ -142,7 +142,9 @@ fn key_list_verifies_under_pinned_root() {
     assert_eq!(keys.version, 5);
     assert_eq!(keys.keys.len(), 2);
     assert_eq!(
-        keys.get(&kid(&pk(&fx.signer))).unwrap().purpose,
+        keys.get(&kid(&PublicKey::Ed25519(pk(&fx.signer))))
+            .unwrap()
+            .purpose,
         Purpose::GrantSigner
     );
 }
@@ -269,7 +271,11 @@ fn neg_wrong_payload_type() {
 fn neg_unknown_kid() {
     let fx = Fx::new();
     let stranger = keypair(9);
-    let g = with(fx.grant_json(), &["kid"], json!(kid(&pk(&stranger))));
+    let g = with(
+        fx.grant_json(),
+        &["kid"],
+        json!(kid(&PublicKey::Ed25519(pk(&stranger)))),
+    );
     let env = sign(&stranger, payload_types::GRANT, &g);
     assert_eq!(
         verify_grant(&env, &fx.keys(), &fx.expect(), NOW),
@@ -313,7 +319,7 @@ fn neg_unknown_and_duplicate_fields() {
     assert_ne!(dup, text);
     let env = sign_as(
         &fx.signer,
-        Some(kid(&pk(&fx.signer))),
+        Some(kid(&PublicKey::Ed25519(pk(&fx.signer)))),
         payload_types::GRANT,
         dup.as_bytes(),
     );
@@ -428,7 +434,11 @@ fn neg_unpinned_root_kid() {
 #[test]
 fn neg_wrong_purpose() {
     let fx = Fx::new();
-    let g = with(fx.grant_json(), &["kid"], json!(kid(&pk(&fx.reporter))));
+    let g = with(
+        fx.grant_json(),
+        &["kid"],
+        json!(kid(&PublicKey::Ed25519(pk(&fx.reporter)))),
+    );
     let env = sign(&fx.reporter, payload_types::GRANT, &g);
     assert_eq!(
         verify_grant(&env, &fx.keys(), &fx.expect(), NOW),
@@ -522,7 +532,11 @@ fn grant_v1_rules() {
         &["authorization_details"],
         upper
     )));
-    let mismatch = with(fx.grant_json(), &["kid"], json!(kid(&pk(&fx.reporter))));
+    let mismatch = with(
+        fx.grant_json(),
+        &["kid"],
+        json!(kid(&PublicKey::Ed25519(pk(&fx.reporter)))),
+    );
     assert_eq!(fx.grant(&mismatch), Err(GrantError::KidMismatch));
 }
 
@@ -551,7 +565,7 @@ fn revocation_rules() {
         verify_revocations(&ok, &keys, NOW, 600, 8),
         Err(GrantError::SeqRollback)
     );
-    let upper = json!({"v": 1, "iss": "w", "kid": kid(&pk(&fx.signer)), "seq": 7, "iat": NOW,
+    let upper = json!({"v": 1, "iss": "w", "kid": kid(&PublicKey::Ed25519(pk(&fx.signer))), "seq": 7, "iat": NOW,
                        "revoked": [{"jti": JTI.to_uppercase(), "exp": NOW}]});
     assert!(matches!(
         verify_revocations(&env(&upper), &keys, NOW, 600, 0),
@@ -724,7 +738,7 @@ fn grant_event_reports_its_signer() {
         NOW,
     )
     .unwrap();
-    assert_eq!(e.signer_kid, kid(&pk(&fx.reporter)));
+    assert_eq!(e.signer_kid, kid(&PublicKey::Ed25519(pk(&fx.reporter))));
     // signer_kid is not a payload field: sending it is an unknown field.
     let forged = with(ev, &["signer_kid"], json!("0000000000000000"));
     assert_eq!(
@@ -878,5 +892,82 @@ fn neg_wrong_subject() {
     assert_eq!(
         verify_grant(&env, &fx.keys(), &other_session, NOW),
         Err(GrantError::Subject)
+    );
+}
+
+/// Every key carries a v1 `alg`; the public key is sized for it and the kid
+/// covers it. Keys without it, or with another algorithm, are refused.
+// rivet: verifies REQ-44
+#[test]
+fn neg_key_alg_rules() {
+    let fx = Fx::new();
+    let list_with = |entry: Value| {
+        let l = json!({"v": 1, "version": 5, "expires": NOW + 1, "keys": [entry]});
+        verify_key_list(
+            &sign(&fx.root, payload_types::KEYLIST, &l),
+            &fx.root_key(),
+            0,
+            NOW,
+        )
+    };
+    let base = Fx::key_entry(&fx.signer, "grant-signer");
+    assert!(list_with(base.clone()).is_ok());
+    let mut missing = base.clone();
+    missing.as_object_mut().unwrap().remove("alg");
+    assert_eq!(list_with(missing), Err(GrantError::Schema));
+    for other in ["ml-dsa-65", "Ed25519", "ed25519+ml-dsa-65", ""] {
+        assert_eq!(
+            list_with(with(base.clone(), &["alg"], json!(other))),
+            Err(GrantError::UnsupportedAlg),
+            "{other:?} accepted"
+        );
+    }
+    let short = with(
+        base.clone(),
+        &["public_key"],
+        json!(&hex(&pk(&fx.signer))[..62]),
+    );
+    assert!(matches!(list_with(short), Err(GrantError::Invalid(_))));
+    let long = with(
+        base.clone(),
+        &["public_key"],
+        json!(hex(&pk(&fx.signer)) + "00"),
+    );
+    assert!(matches!(list_with(long), Err(GrantError::Invalid(_))));
+    // The kid of the same key without the alg prefix is a mismatch.
+    let raw = {
+        use sha2::{Digest, Sha256};
+        let d = Sha256::digest(pk(&fx.signer));
+        d[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    assert_eq!(
+        list_with(with(base, &["kid"], json!(raw))),
+        Err(GrantError::KidMismatch)
+    );
+}
+
+/// The root pin includes its algorithm through the kid: a list signed by
+/// the root key, but under a kid computed for another algorithm or without
+/// the alg, does not match the pin.
+// rivet: verifies REQ-44
+#[test]
+fn neg_root_pin_alg_mismatch() {
+    let fx = Fx::new();
+    let payload = serde_json::to_vec(&fx.key_list_json()).unwrap();
+    let raw_kid = {
+        use sha2::{Digest, Sha256};
+        let d = Sha256::digest(pk(&fx.root));
+        d[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let bytes = sign_as(&fx.root, Some(raw_kid), payload_types::KEYLIST, &payload);
+    assert_eq!(
+        verify_key_list(&bytes, &fx.root_key(), 0, NOW),
+        Err(GrantError::RootNotPinned)
     );
 }
