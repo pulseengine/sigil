@@ -1,0 +1,26 @@
+[package]
+name = "wsc-grant"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Signed, scoped, expiring capabilities (approval grants) for wsc: verify a root-signed key list, grants, revocation lists and grant events as DSSE envelopes. no_std + alloc, no TLS, X.509 or network; the caller supplies the time."
+readme = "../../README.md"
+keywords = ["dsse", "capability", "authorization", "no-std"]
+homepage = "https://github.com/pulseengine/sigil"
+categories = ["cryptography", "authentication", "no-std"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[dependencies]
+wsc-dsse = { version = "0.13.1", path = "../dsse" }
+serde = { version = "1.0", default-features = false, features = ["alloc", "derive"] }
+serde_json = { version = "1.0", default-features = false, features = ["alloc"] }
+sha2 = { version = "0.11", default-features = false }
+ed25519-compact = { version = "2.3", default-features = false }
+
+[dev-dependencies]
+base64 = "0.22"
+serde_json = "1.0"

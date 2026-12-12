@@ -1,0 +1,25 @@
+"""Approval grants for wsc (REQ-44..48, DD-14).
+
+no_std + alloc verifier for root-signed key lists, grants, revocation lists
+and grant events, built on //src/dsse:wsc-dsse. No TLS, X.509 or network.
+"""
+
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+package(default_visibility = ["//visibility:public"])
+
+rust_library(
+    name = "wsc-grant",
+    srcs = glob(["src/**/*.rs"]),
+    crate_name = "wsc_grant",
+    edition = "2024",
+    deps = [
+        "//src/dsse:wsc-dsse",
+        "@wsc_deps//:ed25519-compact",
+        "@wsc_deps//:serde",
+        "@wsc_deps//:serde_json",
+        "@wsc_deps//:sha2",
+    ],
+)
+
+exports_files(["Cargo.toml"])

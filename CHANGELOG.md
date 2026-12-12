@@ -5,6 +5,46 @@ All notable changes to sigil are documented here. The project follows
 
 ## [Unreleased]
 
+### Added
+
+- **`wsc-grant`: approval grants verified offline (FEAT-13, REQ-44..48).**
+  A new `no_std` + `alloc` crate on top of `wsc-dsse`. It verifies four
+  DSSE payload types, each with exactly one Ed25519 signature whose keyid
+  is the signer's kid (lowercase hex of the first 8 bytes of SHA-256 over
+  the raw key):
+  - `application/vnd.pulseengine.keylist.v1+json`, signed by the owner
+    root that the caller pins, with anti-rollback through `min_version`;
+  - `…grant.v1+json` and `…revocations.v1+json`, signed by a
+    `grant-signer` key from that list;
+  - `…grant-event.v1+json`, signed by an `enforcer-report` key.
+
+  `verify_grant` checks strict parsing (unknown, duplicate, missing or
+  wrongly typed fields are rejected), the v1 rules, the time window with
+  60 s skew, the audience, and for kiln the instance digest. It then
+  returns the claims; use counting and scope matching stay with the
+  enforcer. Every function takes `now` from the caller. The crate has no
+  dependency on warte: any signer in a key list under the pinned root
+  verifies (DD-14). It builds for `wasm32-unknown-unknown`.
+  Path fields (`prefix`, `path_arg`, `tool`) must be canonical absolute
+  paths: no `.`, `..` or empty component and no control character;
+  enforcers still resolve symlinks before matching. `GrantEvent` carries
+  the `signer_kid` that signed it, and `retain_until(exp)` is the last second
+  a grant verifies, so revocation entries and jti counters are kept until then.
+  Every enforcer-report key in the key list carries `enforcer: {name, host}`
+  (a list without it is rejected), and `verify_grant_event` rejects an event
+  in another enforcer's or host's name.
+  `verify_grant` also binds the subject: `Expect` carries the presenting
+  `agent` and `session`, and a grant whose `sub` names another is rejected
+  (`GrantError::Subject`).
+  *Falsification:* a grant accepted with a bad signature, a wrong payload
+  type, an unknown or wrong-purpose kid, a key list below `min_version`
+  or signed by an unpinned root, an unknown or duplicate field, `now`
+  outside `nbf-60..exp+60`, or another enforcer's audience.
+- **`TrustBundle.grant_key_list`** carries the signed key list verbatim
+  (format version 2). A bundle without it serializes exactly as before and
+  still parses. `AirGappedConfig::grant_enforcer()` is a preset with
+  anti-rollback on.
+
 ## [0.13.1] — 2026-12-09
 
 Security patch release: wasmtime 51.0.1 and serde_json 1.0.157. No

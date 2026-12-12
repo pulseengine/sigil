@@ -4739,6 +4739,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wsc-grant"
+version = "0.13.1"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-compact",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "wsc-dsse",
+]
+
+[[package]]
 name = "wsc-verify-core"
 version = "0.13.1"
 dependencies = [

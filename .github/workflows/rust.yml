@@ -475,8 +475,8 @@ jobs:
       # coverage went unreported (REQ-30 / #258; enforced by the
       # vacuous-oracle-gate job below).
       run: |
-        cargo llvm-cov --locked -p wsc -p wsc-dsse -p wsc-verify-core -p wsc-attestation --lcov --output-path lcov.info
-        cargo llvm-cov --locked -p wsc -p wsc-dsse -p wsc-verify-core -p wsc-attestation --html --output-dir coverage-html
+        cargo llvm-cov --locked -p wsc -p wsc-dsse -p wsc-grant -p wsc-verify-core -p wsc-attestation --lcov --output-path lcov.info
+        cargo llvm-cov --locked -p wsc -p wsc-dsse -p wsc-grant -p wsc-verify-core -p wsc-attestation --html --output-dir coverage-html
     - name: Upload LCOV to Codecov
       if: (env.CODECOV_TOKEN != '') && github.event.pull_request.head.repo.fork != true
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
