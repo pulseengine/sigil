@@ -107,7 +107,35 @@ pub fn os_root_store() -> Result<rustls::RootCertStore, WSError> {
     Ok(store)
 }
 
-/// ureq TLS settings that trust [`os_root_certs`] and use the ring provider.
+/// The rustls crypto provider for every TLS connection sigil makes.
+///
+/// Native targets use aws-lc-rs with the key-exchange groups in this order:
+/// X25519MLKEM768 (the hybrid post-quantum group), then X25519, P-256 and
+/// P-384 for servers that do not support it yet. wasm32 uses ring, which has
+/// no post-quantum group. Every ClientConfig and ureq agent must take its
+/// provider from here, so the order cannot drift per call site.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn tls_provider() -> rustls::crypto::CryptoProvider {
+    use rustls::crypto::aws_lc_rs::{self, kx_group};
+    rustls::crypto::CryptoProvider {
+        kx_groups: vec![
+            kx_group::X25519MLKEM768,
+            kx_group::X25519,
+            kx_group::SECP256R1,
+            kx_group::SECP384R1,
+        ],
+        ..aws_lc_rs::default_provider()
+    }
+}
+
+/// The rustls crypto provider for every TLS connection sigil makes (wasm32:
+/// ring, without a post-quantum group).
+#[cfg(target_arch = "wasm32")]
+pub fn tls_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
+/// ureq TLS settings that trust [`os_root_certs`] and use [`tls_provider`].
 ///
 /// Every `ureq::Agent` sigil builds must use this: ureq is compiled without
 /// its bundled roots, so an agent without explicit roots fails its first
@@ -119,9 +147,7 @@ pub fn ureq_tls_config() -> Result<ureq::tls::TlsConfig, WSError> {
         .collect();
     Ok(ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::new_with_certs(&certs))
-        .unversioned_rustls_crypto_provider(std::sync::Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(tls_provider()))
         .build())
 }
 

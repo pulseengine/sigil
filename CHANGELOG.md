@@ -14,6 +14,21 @@ All notable changes to sigil are documented here. The project follows
   *Falsification:* `cargo audit` reporting RUSTSEC-2026-0675 against any sigil
   lockfile, or a Bazel-built binary resolving ecdsa 0.17.0.
 
+### Changed
+
+- **TLS key exchange prefers the hybrid post-quantum group X25519MLKEM768.**
+  On native targets rustls now uses the aws-lc-rs provider (was ring), with
+  key-exchange groups in the order X25519MLKEM768, X25519, secp256r1,
+  secp384r1. Every TLS client in wsc (trust-store, certificate pinning, the
+  HTTP client) gets its provider from `tls_roots::tls_provider()`. wasm32
+  targets (wsc-cli.wasm) keep the ring provider and classical groups.
+  The release binary grows by 473,264 bytes (+13.5%, 3,498,512 to 3,971,776,
+  one sample each); build time is unchanged within noise (491 s to 485 s).
+  A test completes an in-memory TLS 1.3 handshake and fails if the
+  negotiated group is not X25519MLKEM768.
+  *Falsification:* a wsc native build negotiating a classical group with a
+  peer that offers X25519MLKEM768, or a native wsc-cli linking ring.
+
 ### Added
 
 - **`wsc-grant`: approval grants verified offline (FEAT-13, REQ-44..48).**

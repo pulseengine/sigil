@@ -57,7 +57,7 @@ fn test_pki() -> TestPki {
 /// Serves `200 ok` over TLS on 127.0.0.1 for every connection; failed
 /// handshakes are dropped. Returns the port.
 fn spawn_server(pki: &TestPki) -> u16 {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(wsc::tls_roots::tls_provider());
     let config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()
