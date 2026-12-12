@@ -649,3 +649,95 @@ fn oversized_envelope_refused_before_parsing() {
         Err(GrantError::Envelope)
     );
 }
+
+/// Path fields must be canonical: no `..`, `.`, empty component or control
+/// character, so a prefix cannot reach outside itself by spelling.
+// rivet: verifies REQ-45
+#[test]
+fn neg_non_canonical_paths() {
+    let fx = Fx::new();
+    let read = |p: &str| {
+        with(
+            fx.grant_json(),
+            &["authorization_details"],
+            json!([{"type": "path-read", "prefix": p}]),
+        )
+    };
+    for bad in [
+        "/srv/../etc/",
+        "/srv/./x/",
+        "/srv//x/",
+        "/srv/x\u{0}/",
+        "/srv/x\n/",
+        "srv/",
+        "/srv",
+    ] {
+        assert!(
+            matches!(fx.grant(&read(bad)), Err(GrantError::Invalid(_))),
+            "{bad:?} accepted"
+        );
+    }
+    assert!(fx.grant(&read("/srv/data/")).is_ok());
+    assert!(fx.grant(&read("/")).is_ok());
+    let argv = |tool: &str, p: Value| {
+        with(
+            fx.grant_json(),
+            &["authorization_details"],
+            json!([{"type": "exec-argv", "tool": tool, "argv": [], "path_arg": p}]),
+        )
+    };
+    assert!(matches!(
+        fx.grant(&argv("/usr/bin/../bin/sh", Value::Null)),
+        Err(GrantError::Invalid(_))
+    ));
+    assert!(matches!(
+        fx.grant(&argv("/usr/bin/", Value::Null)),
+        Err(GrantError::Invalid(_))
+    ));
+    assert!(matches!(
+        fx.grant(&argv("/usr/bin/git", json!("/repo/../"))),
+        Err(GrantError::Invalid(_))
+    ));
+    assert!(fx.grant(&argv("/usr/bin/git", json!("/repo/"))).is_ok());
+}
+
+/// An event carries the kid that signed it, so the caller can bind
+/// enforcer-report keys to the enforcer and host it expects.
+// rivet: verifies REQ-46
+#[test]
+fn grant_event_reports_its_signer() {
+    let fx = Fx::new();
+    let ev = json!({"v": 1, "jti": JTI, "enforcer": "zwinger", "host": "h9", "kind_of_scope": "credential",
+                    "outcome": "refused", "at": NOW, "seq": 2});
+    let e = verify_grant_event(
+        &sign(&fx.reporter, payload_types::GRANT_EVENT, &ev),
+        &fx.keys(),
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(e.signer_kid, kid(&pk(&fx.reporter)));
+    // signer_kid is not a payload field: sending it is an unknown field.
+    let forged = with(ev, &["signer_kid"], json!("0000000000000000"));
+    assert_eq!(
+        verify_grant_event(
+            &sign(&fx.reporter, payload_types::GRANT_EVENT, &forged),
+            &fx.keys(),
+            NOW
+        ),
+        Err(GrantError::Schema)
+    );
+}
+
+/// A revocation entry must outlive the last second its grant verifies.
+// rivet: verifies REQ-46
+#[test]
+fn retention_covers_the_skew() {
+    let fx = Fx::new();
+    let exp = NOW + 3600;
+    let grant = sign(&fx.signer, payload_types::GRANT, &fx.grant_json());
+    assert!(verify_grant(&grant, &fx.keys(), &fx.expect(), retain_until(exp)).is_ok());
+    assert_eq!(
+        verify_grant(&grant, &fx.keys(), &fx.expect(), retain_until(exp) + 1),
+        Err(GrantError::Expired)
+    );
+}

@@ -207,6 +207,13 @@ pub fn kid(public_key: &[u8; 32]) -> String {
     to_hex(&digest[..8])
 }
 
+/// The last second at which a grant with this `exp` can still verify, so the
+/// earliest a revocation entry or a jti use counter for it may be dropped is
+/// the second after. Issuers should add their own clock-drift margin.
+pub const fn retain_until(exp: u64) -> u64 {
+    exp.saturating_add(CLOCK_SKEW_SECS)
+}
+
 /// Is `now` within `[nbf - skew, exp + skew]`? Saturating, so no overflow.
 pub fn within_window(nbf: u64, exp: u64, now: u64, skew: u64) -> Result<(), GrantError> {
     if now < nbf.saturating_sub(skew) {
@@ -638,8 +645,26 @@ fn non_empty(s: &str, rule: &'static str) -> Result<(), GrantError> {
     }
 }
 
+/// An absolute path in canonical form: starts with `/`, has no empty, `.`
+/// or `..` component, and no NUL or other control character. A trailing `/`
+/// is allowed. Symlinks are not resolved here; the enforcer must resolve
+/// them before it matches a prefix.
+pub fn is_canonical_abs_path(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix('/') else {
+        return false;
+    };
+    if s.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let body = rest.strip_suffix('/').unwrap_or(rest);
+    body.is_empty()
+        || body
+            .split('/')
+            .all(|c| !c.is_empty() && c != "." && c != "..")
+}
+
 fn is_abs_dir(s: &str) -> bool {
-    s.starts_with('/') && s.ends_with('/')
+    s.ends_with('/') && is_canonical_abs_path(s)
 }
 
 fn check_detail(d: &AuthorizationDetail) -> Result<(), GrantError> {
@@ -650,14 +675,16 @@ fn check_detail(d: &AuthorizationDetail) -> Result<(), GrantError> {
             }
         }
         AuthorizationDetail::ExecArgv { tool, path_arg, .. } => {
-            if !tool.starts_with('/') {
-                return Err(GrantError::Invalid("tool must be an absolute path"));
+            if tool.ends_with('/') || !is_canonical_abs_path(tool) {
+                return Err(GrantError::Invalid(
+                    "tool must be a canonical absolute file path",
+                ));
             }
             if let Some(p) = path_arg
                 && !is_abs_dir(p)
             {
                 return Err(GrantError::Invalid(
-                    "path_arg must be an absolute prefix ending in /",
+                    "path_arg must be a canonical absolute prefix ending in /",
                 ));
             }
         }
@@ -675,7 +702,9 @@ fn check_detail(d: &AuthorizationDetail) -> Result<(), GrantError> {
         }
         AuthorizationDetail::PathRead { prefix } => {
             if !is_abs_dir(prefix) {
-                return Err(GrantError::Invalid("prefix must be absolute and end in /"));
+                return Err(GrantError::Invalid(
+                    "prefix must be a canonical absolute path ending in /",
+                ));
             }
         }
     }
@@ -775,7 +804,8 @@ pub fn verify_grant(
 pub struct Revoked {
     /// The grant's jti, 32 lowercase hex.
     pub jti: String,
-    /// The grant's exp; the entry may be dropped after it.
+    /// The grant's exp. Keep the entry until [`retain_until`] of it: a grant
+    /// verifies until `exp + CLOCK_SKEW_SECS`.
     pub exp: u64,
 }
 
@@ -902,6 +932,11 @@ pub struct GrantEvent {
     pub at: u64,
     /// Per-enforcer sequence.
     pub seq: u64,
+    /// The kid of the enforcer-report key that signed the event. Not part of
+    /// the payload: set from the verified signature, so the caller can bind
+    /// the key to the `enforcer` and `host` it expects and track `seq` per key.
+    #[serde(skip)]
+    pub signer_kid: String,
 }
 
 /// Verify a grant event signed by an enforcer-report key valid at `now`.
@@ -910,14 +945,15 @@ pub fn verify_grant_event(
     keys: &KeyList,
     now: u64,
 ) -> Result<GrantEvent, GrantError> {
-    let (payload, _keyid) = open_listed(
+    let (payload, keyid) = open_listed(
         envelope,
         payload_types::GRANT_EVENT,
         keys,
         Purpose::EnforcerReport,
         now,
     )?;
-    let e: GrantEvent = parse(&payload)?;
+    let mut e: GrantEvent = parse(&payload)?;
+    e.signer_kid = keyid;
     if e.v != 1 {
         return Err(GrantError::Invalid("v must be 1"));
     }

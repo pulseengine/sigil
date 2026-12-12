@@ -25,6 +25,11 @@ All notable changes to sigil are documented here. The project follows
   enforcer. Every function takes `now` from the caller. The crate has no
   dependency on warte: any signer in a key list under the pinned root
   verifies (DD-14). It builds for `wasm32-unknown-unknown`.
+  Path fields (`prefix`, `path_arg`, `tool`) must be canonical absolute
+  paths: no `.`, `..` or empty component and no control character;
+  enforcers still resolve symlinks before matching. `GrantEvent` carries
+  the `signer_kid` that signed it, and `retain_until(exp)` is the last second
+  a grant verifies, so revocation entries and jti counters are kept until then.
   *Falsification:* a grant accepted with a bad signature, a wrong payload
   type, an unknown or wrong-purpose kid, a key list below `min_version`
   or signed by an unpinned root, an unknown or duplicate field, `now`
