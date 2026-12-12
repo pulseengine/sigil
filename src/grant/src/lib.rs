@@ -121,6 +121,9 @@ pub enum GrantError {
     Stale,
     /// The revocation list's `seq` is below the caller's `min_seq`.
     SeqRollback,
+    /// A grant event names an enforcer or host other than the one its
+    /// enforcer-report key is bound to in the key list.
+    EnforcerMismatch,
 }
 
 impl core::fmt::Display for GrantError {
@@ -290,6 +293,20 @@ pub struct Key {
     pub not_before: u64,
     /// Unix seconds; the key is valid up to and including here.
     pub not_after: u64,
+    /// For an enforcer-report key: the enforcer and host it reports for.
+    /// `None` is the legacy form, accepted for keys listed without a
+    /// binding; every enforcer-report key should carry one.
+    pub enforcer: Option<EnforcerBinding>,
+}
+
+/// The enforcer and host an enforcer-report key is bound to.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnforcerBinding {
+    /// The enforcer.
+    pub name: Enforcer,
+    /// Its host.
+    pub host: String,
 }
 
 /// A verified key list.
@@ -327,6 +344,12 @@ struct RawKey {
     public_key: String,
     not_before: u64,
     not_after: u64,
+    #[serde(default, deserialize_with = "present_binding")]
+    enforcer: Option<EnforcerBinding>,
+}
+
+fn present_binding<'de, D: Deserializer<'de>>(d: D) -> Result<Option<EnforcerBinding>, D::Error> {
+    EnforcerBinding::deserialize(d).map(Some)
 }
 
 /// One-signature DSSE envelope of the expected type, size-bounded before
@@ -409,12 +432,21 @@ pub fn verify_key_list(
         if rk.not_before > rk.not_after {
             return Err(GrantError::Invalid("not_before after not_after"));
         }
+        if let Some(b) = &rk.enforcer {
+            if rk.purpose != Purpose::EnforcerReport {
+                return Err(GrantError::Invalid(
+                    "only enforcer-report keys carry an enforcer binding",
+                ));
+            }
+            non_empty(&b.host, "enforcer host must not be empty")?;
+        }
         keys.push(Key {
             kid: rk.kid,
             purpose: rk.purpose,
             public_key,
             not_before: rk.not_before,
             not_after: rk.not_after,
+            enforcer: rk.enforcer,
         });
     }
     Ok(KeyList {
@@ -940,6 +972,11 @@ pub struct GrantEvent {
 }
 
 /// Verify a grant event signed by an enforcer-report key valid at `now`.
+///
+/// When the key carries an [`EnforcerBinding`], the event's `enforcer` and
+/// `host` must equal it ([`GrantError::EnforcerMismatch`] otherwise). A key
+/// without a binding is the legacy form and is not checked against either;
+/// use the returned `signer_kid` to bind it yourself.
 pub fn verify_grant_event(
     envelope: &[u8],
     keys: &KeyList,
@@ -953,6 +990,11 @@ pub fn verify_grant_event(
         now,
     )?;
     let mut e: GrantEvent = parse(&payload)?;
+    if let Some(b) = keys.get(&keyid).and_then(|k| k.enforcer.as_ref())
+        && (b.name != e.enforcer || b.host != e.host)
+    {
+        return Err(GrantError::EnforcerMismatch);
+    }
     e.signer_kid = keyid;
     if e.v != 1 {
         return Err(GrantError::Invalid("v must be 1"));

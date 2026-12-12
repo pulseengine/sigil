@@ -35,7 +35,7 @@ artifacts:
     title: Revocation lists and grant events verify by purpose, freshness and sequence
     status: implemented
     release: v0.14.0
-    description: verify_revocations accepts application/vnd.pulseengine.revocations.v1+json signed by a grant-signer key, rejects iat older than max_age or seq below min_seq, and requires every revoked jti to be 32 lowercase hex. verify_grant_event accepts application/vnd.pulseengine.grant-event.v1+json signed by an enforcer-report key only.
+    description: verify_revocations accepts application/vnd.pulseengine.revocations.v1+json signed by a grant-signer key, rejects iat older than max_age or seq below min_seq, and requires every revoked jti to be 32 lowercase hex. verify_grant_event accepts application/vnd.pulseengine.grant-event.v1+json signed by an enforcer-report key only, returns the signer_kid, and when the key list binds that key to an enforcer and host, rejects an event naming another.
     fields:
       category: functional
       priority: must

@@ -30,6 +30,9 @@ All notable changes to sigil are documented here. The project follows
   enforcers still resolve symlinks before matching. `GrantEvent` carries
   the `signer_kid` that signed it, and `retain_until(exp)` is the last second
   a grant verifies, so revocation entries and jti counters are kept until then.
+  An enforcer-report key in the key list may carry `enforcer: {name, host}`;
+  `verify_grant_event` then rejects an event in another enforcer's or host's
+  name. A key without the binding is the legacy form.
   *Falsification:* a grant accepted with a bad signature, a wrong payload
   type, an unknown or wrong-purpose kid, a key list below `min_version`
   or signed by an unpinned root, an unknown or duplicate field, `now`

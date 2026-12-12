@@ -741,3 +741,67 @@ fn retention_covers_the_skew() {
         Err(GrantError::Expired)
     );
 }
+
+/// An enforcer-report key bound to an enforcer and host cannot report for
+/// another; an unbound (legacy) key still verifies; a grant-signer key may
+/// not carry a binding.
+// rivet: verifies REQ-46
+#[test]
+fn neg_event_from_other_enforcer() {
+    let fx = Fx::new();
+    let mut bound = Fx::key_entry(&fx.reporter, "enforcer-report");
+    bound["enforcer"] = json!({"name": "kapsel", "host": "h1"});
+    let list = json!({"v": 1, "version": 5, "expires": NOW + 100_000,
+                      "keys": [Fx::key_entry(&fx.signer, "grant-signer"), bound]});
+    let keys = verify_key_list(
+        &sign(&fx.root, payload_types::KEYLIST, &list),
+        &fx.root_key(),
+        5,
+        NOW,
+    )
+    .unwrap();
+    let ev = |enforcer: &str, host: &str| {
+        sign(
+            &fx.reporter,
+            payload_types::GRANT_EVENT,
+            &json!({
+        "v": 1, "jti": JTI, "enforcer": enforcer, "host": host, "kind_of_scope": "net-host",
+        "outcome": "used", "at": NOW, "seq": 1}),
+        )
+    };
+    assert!(verify_grant_event(&ev("kapsel", "h1"), &keys, NOW).is_ok());
+    assert_eq!(
+        verify_grant_event(&ev("zwinger", "h1"), &keys, NOW),
+        Err(GrantError::EnforcerMismatch)
+    );
+    assert_eq!(
+        verify_grant_event(&ev("kapsel", "h2"), &keys, NOW),
+        Err(GrantError::EnforcerMismatch)
+    );
+    // Legacy: the default fixture's reporter key has no binding.
+    assert!(verify_grant_event(&ev("zwinger", "h9"), &fx.keys(), NOW).is_ok());
+    let mut signer_bound = Fx::key_entry(&fx.signer, "grant-signer");
+    signer_bound["enforcer"] = json!({"name": "kapsel", "host": "h1"});
+    let bad = json!({"v": 1, "version": 5, "expires": NOW + 1, "keys": [signer_bound]});
+    assert!(matches!(
+        verify_key_list(
+            &sign(&fx.root, payload_types::KEYLIST, &bad),
+            &fx.root_key(),
+            0,
+            NOW
+        ),
+        Err(GrantError::Invalid(_))
+    ));
+    let mut null_bound = Fx::key_entry(&fx.reporter, "enforcer-report");
+    null_bound["enforcer"] = Value::Null;
+    let nb = json!({"v": 1, "version": 5, "expires": NOW + 1, "keys": [null_bound]});
+    assert_eq!(
+        verify_key_list(
+            &sign(&fx.root, payload_types::KEYLIST, &nb),
+            &fx.root_key(),
+            0,
+            NOW
+        ),
+        Err(GrantError::Schema)
+    );
+}
