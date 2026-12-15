@@ -5,6 +5,15 @@ All notable changes to sigil are documented here. The project follows
 
 ## [Unreleased]
 
+### Security
+
+- ecdsa 0.17.0 -> 0.17.1 in every lockfile (Cargo.lock, fuzz, examples/wasmtime-loader)
+  and in the Bazel crate hub (RUSTSEC-2026-0675, high: P-521 prehash signing
+  reuses the RFC 6979 nonce). sigil does not use P-521: its only prehash
+  signing is P-256 in the keyless signer, which the advisory does not affect.
+  *Falsification:* `cargo audit` reporting RUSTSEC-2026-0675 against any sigil
+  lockfile, or a Bazel-built binary resolving ecdsa 0.17.0.
+
 ### Added
 
 - **`wsc-grant`: approval grants verified offline (FEAT-13, REQ-44..48).**
