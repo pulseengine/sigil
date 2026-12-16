@@ -1,0 +1,119 @@
+artifacts:
+
+  - id: REQ-44
+    type: requirement
+    title: "Grant-signer key list: root-signed, kid-pinned, anti-rollback"
+    status: implemented
+    release: v0.14.0
+    description: wsc-grant verifies a key list (payload type application/vnd.pulseengine.keylist.v1+json) signed by the owner root key the enforcer pins. Each key has kid = lowercase hex of the first 8 bytes of SHA-256 of the raw 32-byte Ed25519 key, a purpose grant-signer or enforcer-report, and a not_before/not_after window. The list is rejected if its version is below the caller's min_version, if it has expired, if the root kid is not pinned, if a kid does not match its key, if a kid repeats, or if a list key equals the root key. Revoking a key is a new list version without it; rotation is a version carrying both keys for longer than the longest grant.
+    fields:
+      category: functional
+      priority: must
+      upstream-ref: seam:approval-grants
+    provenance:
+      created-by: ai
+      model: claude-opus-5-5
+      timestamp: 2026-12-11T23:03:18Z
+
+  - id: REQ-45
+    type: requirement
+    title: verify_grant returns claims only after every structural, key, time and audience check
+    status: implemented
+    release: v0.14.0
+    description: verify_grant(envelope, keys, expect, now) accepts only one-signature DSSE envelopes of payload type application/vnd.pulseengine.grant.v1+json whose keyid is a grant-signer kid valid at now, whose claims kid equals the keyid, whose payload is at most 4096 bytes and parses strictly (unknown, duplicate, missing or wrongly typed fields rejected) and satisfies the v1 rules (formats, once implies use_limit 1, nbf<=exp, duration caps 28800 timed / 86400 session, exactly one authorization_details entry, path-write rejected), with nbf-60<=now<=exp+60, aud equal to expect, and instance_digest equal to expect for kiln. It reads no clock and decides nothing beyond returning the claims.
+    fields:
+      category: functional
+      priority: must
+      upstream-ref: seam:approval-grants
+    provenance:
+      created-by: ai
+      model: claude-opus-5-5
+      timestamp: 2026-12-11T23:03:18Z
+
+  - id: REQ-46
+    type: requirement
+    title: Revocation lists and grant events verify by purpose, freshness and sequence
+    status: implemented
+    release: v0.14.0
+    description: verify_revocations accepts application/vnd.pulseengine.revocations.v1+json signed by a grant-signer key, rejects iat older than max_age or seq below min_seq, and requires every revoked jti to be 32 lowercase hex. verify_grant_event accepts application/vnd.pulseengine.grant-event.v1+json signed by an enforcer-report key only, returns the signer_kid, and when the key list binds that key to an enforcer and host, rejects an event naming another.
+    fields:
+      category: functional
+      priority: must
+      upstream-ref: seam:approval-grants
+    provenance:
+      created-by: ai
+      model: claude-opus-5-5
+      timestamp: 2026-12-11T23:03:18Z
+
+  - id: REQ-47
+    type: requirement
+    title: wsc-grant is no_std and TrustBundle carries the signed key list
+    status: implemented
+    release: v0.14.0
+    description: wsc-grant builds no_std + alloc for wasm32-unknown-unknown with no TLS, X.509 or network dependency. TrustBundle gains an optional grant_key_list field carrying the keylist envelope verbatim under a format_version bump; bundles without it still parse. The air-gapped preset meant for enforcers has anti-rollback enabled.
+    fields:
+      category: non-functional
+      priority: must
+      upstream-ref: seam:approval-grants
+    provenance:
+      created-by: ai
+      model: claude-opus-5-5
+      timestamp: 2026-12-11T23:03:18Z
+
+  - id: REQ-48
+    type: requirement
+    title: Negative controls and proofs for the grant verifier
+    status: implemented
+    release: v0.14.0
+    description: "Named tests and Kani harnesses show rejection of: a bad signature, a wrong payloadType, an unknown kid, a key list older than min_version, unknown or duplicate claim fields, an expired grant, a wrong audience, a revoked key, an unpinned root kid, and a key used for the wrong purpose."
+    fields:
+      category: non-functional
+      priority: must
+      upstream-ref: seam:approval-grants
+    provenance:
+      created-by: ai
+      model: claude-opus-5-5
+      timestamp: 2026-12-11T23:03:18Z
+
+  - id: FEAT-13
+    type: feature
+    title: "Approval grants: signed, scoped, expiring capabilities verified offline"
+    status: implemented
+    release: v0.14.0
+    description: "Owner decision approval-design-v2 (2026-12-11): warte signs scoped expiring grants as DSSE envelopes; zwinger, kapsel and kiln verify them locally with wsc-grant before acting."
+    fields:
+      upstream-ref: seam:approval-grants
+    links:
+      - type: satisfies
+        target: REQ-44
+      - type: satisfies
+        target: REQ-45
+      - type: satisfies
+        target: REQ-46
+      - type: satisfies
+        target: REQ-47
+      - type: satisfies
+        target: REQ-48
+    provenance:
+      created-by: ai
+      model: claude-opus-5-5
+      timestamp: 2026-12-11T23:03:18Z
+
+  - id: DD-14
+    type: design-decision
+    title: Grant key list is a separate root-signed DSSE document, carried optionally in TrustBundle
+    status: approved
+    release: v0.14.0
+    description: "Key list as a standalone keylist.v1 DSSE envelope signed by the owner root; TrustBundle.grant_key_list carries it verbatim; every verify function takes now from the caller. wsc-grant has no dependency on warte: any signer whose key is in the pinned key list verifies (owner decision standalone-first, 2026-12-12)."
+    fields:
+      rationale: A key class inside TrustBundle would put wsc's X.509/std verifier on enforcers; a standalone envelope verifies in no_std with only the root kid pinned, while distribution still follows the bundle channel. Taking now as an argument leaves the clock, and its trust, to the enforcer.
+      upstream-ref: seam:approval-grants
+    links:
+      - type: satisfies
+        target: REQ-44
+      - type: satisfies
+        target: REQ-47
+    provenance:
+      created-by: ai
+      model: claude-opus-5-5
+      timestamp: 2026-12-11T23:04:32Z

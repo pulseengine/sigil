@@ -22,6 +22,7 @@ on:
       - 'src/lib/**'
       - 'src/verify-core/**'
       - 'src/dsse/**'
+      - 'src/grant/**'
       - 'src/attestation/**'
       - 'verification/witness-harness/**'
       - 'verification/rocq/**'
@@ -48,6 +49,7 @@ on:
       - 'src/lib/**'
       - 'src/verify-core/**'
       - 'src/dsse/**'
+      - 'src/grant/**'
       - 'src/attestation/**'
       - 'verification/witness-harness/**'
       - 'verification/rocq/**'
@@ -111,6 +113,16 @@ jobs:
             # carve, so the harness must be invoked against that crate.
             pkg: wsc-verify-core
             harness: wasm_module::varint
+            tolerate_failure: false
+          # grant — wsc-grant's time and format predicates (REQ-48): the
+          # grant window with skew, key windows, per-kind duration caps and
+          # the lowercase-hex charset, each proved exact against u128
+          # arithmetic. Loop-free except the 2-byte hex harness (unwind 3).
+          # Verified locally 4/4 with this exact invocation; an off-by-one
+          # in within_window fails proof_window_exact. UNMASKED.
+          - module: grant
+            pkg: wsc-grant
+            harness: proofs
             tolerate_failure: false
           # merkle was ONE masked entry running all five harnesses in a single
           # `cargo kani` invocation. Two of them are pure integer arithmetic and

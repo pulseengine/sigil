@@ -80,6 +80,27 @@ impl AirGappedConfig {
         }
     }
 
+    /// Create config for an approval-grant enforcer (zwinger, kapsel, kiln).
+    ///
+    /// Anti-rollback is on: an enforcer must refuse a bundle, and the
+    /// grant key list it carries, older than one it has already accepted.
+    ///
+    /// The bundle version is checked only in
+    /// [`AirGappedVerifier::with_device_state`](super::AirGappedVerifier::with_device_state):
+    /// an enforcer must load its stored state through it. The grant key list
+    /// carries its own anti-rollback: `wsc_grant::verify_key_list` takes
+    /// `min_version` as a required argument.
+    pub fn grant_enforcer() -> Self {
+        Self {
+            max_signature_age: None,
+            check_revocations: true,
+            max_chain_depth: 4,
+            identity_requirements: None,
+            grace_period_behavior: GracePeriodBehavior::Strict,
+            enforce_rollback_protection: true,
+        }
+    }
+
     /// Set maximum signature age
     pub fn with_max_age(mut self, age: Duration) -> Self {
         self.max_signature_age = Some(age);
@@ -202,6 +223,14 @@ mod tests {
         assert!(config.max_signature_age.is_none());
         assert!(config.check_revocations);
         assert!(!config.enforce_rollback_protection);
+    }
+
+    // rivet: verifies REQ-47
+    #[test]
+    fn test_grant_enforcer_config_enforces_rollback() {
+        let config = AirGappedConfig::grant_enforcer();
+        assert!(config.enforce_rollback_protection);
+        assert!(matches!(config.grace_period_behavior, GracePeriodBehavior::Strict));
     }
 
     #[test]

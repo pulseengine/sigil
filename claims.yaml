@@ -108,11 +108,12 @@ claims:
       # so presence needs its dual. Raised 1 -> 2 when `merkle-arith` was split
       # out of merkle and unmasked (its two arithmetic proofs verify on both
       # sha2 lines); the ratchet locks that gain in, so losing either `varint`
-      # or `merkle-arith` as a real gate now goes red.
+      # or `merkle-arith` as a real gate now goes red. Raised 2 -> 3 for
+      # `grant` (wsc-grant's window, key-window, span and hex proofs, 4/4).
       - kind: count-min
         pattern: 'tolerate_failure:\s*false'
         glob: ['.github/workflows/formal-verification.yml']
-        min: 2
+        min: 3
 
   - id: CI-MASK-RATCHET
     doc: .github/workflows/rust.yml

@@ -12,9 +12,11 @@ use std::time::Duration;
 
 // List of crates to publish in dependency order.
 // wsc-verify-core and wsc-attestation MUST precede wsc (wsc depends on both);
-// wsc-cli depends on wsc. wsc-component/wsc-crypto are not deps of any published
+// wsc-cli depends on wsc. wsc-grant depends only on wsc-dsse and goes last, so
+// a missing crates.io publisher entry for it cannot block the others.
+// wsc-component/wsc-crypto are not deps of any published
 // crate, so they are intentionally not published.
-const CRATES_TO_PUBLISH: &[&str] = &["wsc-verify-core", "wsc-attestation", "wsc-dsse", "wsc", "wsc-cli"];
+const CRATES_TO_PUBLISH: &[&str] = &["wsc-verify-core", "wsc-attestation", "wsc-dsse", "wsc", "wsc-cli", "wsc-grant"];
 
 struct Workspace {
     version: String,
@@ -66,6 +68,10 @@ fn main() {
     // Add CLI crate
     let cli_crate = read_crate(Some(&ws), "./src/cli/Cargo.toml".as_ref());
     crates.push(cli_crate);
+
+    // Add approval-grant crate (depends on wsc-dsse only; last on purpose)
+    let grant_crate = read_crate(Some(&ws), "./src/grant/Cargo.toml".as_ref());
+    crates.push(grant_crate);
 
     match &env::args().nth(1).expect("must have one argument")[..] {
         "publish" => {

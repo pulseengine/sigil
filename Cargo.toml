@@ -5,6 +5,7 @@ members = [
     "src/cli",
     "src/component",
     "src/dsse",
+    "src/grant",
     "src/lib",
     "src/verify-core",
 ]
