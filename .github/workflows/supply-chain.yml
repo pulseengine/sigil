@@ -110,55 +110,63 @@ jobs:
       with:
         toolchain: 1.100.0
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-    - name: Install cargo-mutants
+    - name: Install cargo-mutants (pinned)
       uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
       with:
-        tool: cargo-mutants
-    - name: Run mutation testing on security-critical modules
+        tool: cargo-mutants@27.0.0
+    # One scope list for every step below. `-f` takes globs: a bare directory
+    # such as `src/lib/src/signature/` matches no file, so each entry ends in
+    # `/**`. The scope guard fails the job when any entry matches zero mutants.
+    - name: Mutant scope matches code
       run: |
-        cargo mutants -p wsc --timeout 120 --jobs 4 --output mutants-wsc \
-          -f src/lib/src/signature/ \
-          -f src/lib/src/dsse.rs \
-          -f src/lib/src/format/ \
-          -E "proofs::" \
-          -E "key_id" \
-          -- --lib
-    # The classic verification core lives in `wsc-verify-core` after the
-    # carve. Running cargo-mutants on it too keeps the zero-survivor gate
-    # on the moved signature code — without this step the original `-f
-    # src/lib/src/signature/` filter would silently match almost nothing
-    # post-merge and the gate would pass for the wrong reason.
-    - name: Run mutation testing on wsc-verify-core (carved verification core)
+        set -euo pipefail
+        count() { cargo mutants --list "$@" | grep -c . || true; }
+        WSC=$(count -p wsc -f 'src/lib/src/signature/**' -f 'src/lib/src/format/**' -E 'proofs::' -E key_id)
+        CORE=$(count -p wsc-verify-core -f 'src/verify-core/src/signature/**' -E 'proofs::')
+        DSSE=$(count -p wsc-dsse -E 'proofs::')
+        echo "Mutants in scope: wsc=$WSC wsc-verify-core=$CORE wsc-dsse=$DSSE"
+        for n in "$WSC" "$CORE" "$DSSE"; do
+          if [ "$n" -eq 0 ]; then echo "::error::a mutant scope matches no code"; exit 1; fi
+        done
+    # Pull requests and the merge queue mutate the changed lines only; the
+    # weekly schedule and manual runs mutate the whole scope.
+    - name: Diff to mutate
+      if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+      env:
+        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       run: |
-        cargo mutants -p wsc-verify-core --timeout 120 --jobs 4 \
-          --output mutants-verify-core \
-          -f src/verify-core/src/signature/ \
-          -E "proofs::" \
-          -- --lib
-    - name: Check surviving mutants
+        set -euo pipefail
+        git fetch --no-tags --depth=1 origin "$BASE"
+        git diff "$BASE" HEAD > "$RUNNER_TEMP/mutants.diff"
+        echo "IN_DIFF=--in-diff=$RUNNER_TEMP/mutants.diff" >> "$GITHUB_ENV"
+    - name: Mutation testing
       run: |
-        missed_count() {
-          if [ -f "$1/missed.txt" ]; then
-            wc -l < "$1/missed.txt" | tr -d ' '
-          else
-            echo 0
+        set -uo pipefail
+        rc=0
+        mut() {
+          local out=$1; shift
+          # A run that mutates nothing writes no mutants.out; never read a stale one.
+          rm -rf "$out" "$out.log"
+          cargo mutants "$@" ${IN_DIFF:+"$IN_DIFF"} --timeout 120 --jobs 4 --output "$out" -- --lib 2>&1 | tee "$out.log"
+          local r=${PIPESTATUS[0]}
+          if [ "$r" -ne 0 ]; then rc=$r; fi
+          if [ -z "${IN_DIFF:-}" ] && ! grep -Eq '^[1-9][0-9]* mutants tested' "$out.log"; then
+            echo "::error::$out: no mutants tested on a full run"; rc=1
           fi
         }
-        WSC=$(missed_count mutants-wsc)
-        CORE=$(missed_count mutants-verify-core)
-        TOTAL=$((WSC + CORE))
-        echo "Surviving mutants: wsc=$WSC, wsc-verify-core=$CORE, total=$TOTAL"
-        if [ "$TOTAL" -gt 0 ]; then
-          echo "::error::$TOTAL mutant(s) survived — tests must catch all mutations in security-critical code"
-          for d in mutants-wsc mutants-verify-core; do
-            if [ -f "$d/missed.txt" ]; then
-              echo "--- $d/missed.txt ---"
-              head -15 "$d/missed.txt"
+        mut mutants-wsc -p wsc -f 'src/lib/src/signature/**' -f 'src/lib/src/format/**' -E 'proofs::' -E key_id
+        mut mutants-verify-core -p wsc-verify-core -f 'src/verify-core/src/signature/**' -E 'proofs::'
+        mut mutants-dsse -p wsc-dsse -E 'proofs::'
+        for d in mutants-wsc mutants-verify-core mutants-dsse; do
+          for k in missed timeout; do
+            f="$d/mutants.out/$k.txt"
+            if [ -s "$f" ]; then
+              echo "::error::$d: $(wc -l < "$f" | tr -d ' ') $k mutant(s)"
+              head -20 "$f"
             fi
           done
-          exit 1
-        fi
-        echo "All mutants killed!"
+        done
+        exit "$rc"
     - name: Upload mutants reports
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -167,3 +175,5 @@ jobs:
         path: |
           mutants-wsc/
           mutants-verify-core/
+          mutants-dsse/
+          mutants-*.log
