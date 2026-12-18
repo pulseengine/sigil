@@ -228,7 +228,7 @@ mod async_impl {
     /// rustls client settings trusting the OS store (reqwest is built
     /// without bundled roots, `rustls-tls-manual-roots`).
     fn os_rustls_config() -> Result<rustls::ClientConfig, WSError> {
-        let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+        let provider = std::sync::Arc::new(crate::tls_roots::tls_provider());
         Ok(rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| WSError::InternalError(format!("TLS configuration failed: {e}")))?

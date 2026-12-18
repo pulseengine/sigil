@@ -72,11 +72,15 @@ ecdsa = { version = "0.17", features = ["algorithm", "getrandom"] }
 # Certificate chain verification (WebPKI)
 rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }
 rustls-pki-types = { version = "1.11", default-features = false }
-rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
+# The crypto provider is chosen per target below: aws-lc-rs (with the
+# X25519MLKEM768 post-quantum key exchange) on native, ring on wasm32, where
+# aws-lc-rs's C build is not available. tls_roots::tls_provider() is the
+# one place a provider is constructed.
+rustls = { version = "0.23.27", default-features = false, features = ["std"] }
 pem = "4.0"
 const-oid = { version = "0.10", default-features = false, features = ["db"] }
 # X.509 certificate generation for provisioning
-rcgen = { version = "0.14.10", features = ["pem", "x509-parser"] }
+rcgen = { version = "0.14.10", default-features = false, features = ["pem", "x509-parser"] }
 # Policy file parsing (TOML format)
 toml = "1.1"
 
@@ -162,6 +166,18 @@ optional = true
 # The OS trust store for outbound TLS (src/lib/src/tls_roots.rs). wasm32 has
 # no platform store and reads SSL_CERT_FILE instead.
 rustls-native-certs = "0.8"
+# Native TLS crypto: aws-lc-rs. prefer-post-quantum (rustls >= 0.23.27) puts
+# the X25519MLKEM768 hybrid key exchange first; tls_roots pins that order.
+rustls = { version = "0.23.27", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum"] }
+rustls-webpki = { version = "0.103", default-features = false, features = ["aws-lc-rs"] }
+rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# wasm32 TLS crypto stays on ring: aws-lc-rs needs a C toolchain build that
+# the wasm32-wasip2 component does not have.
+rustls = { version = "0.23.27", default-features = false, features = ["ring"] }
+rustls-webpki = { version = "0.103", default-features = false, features = ["ring"] }
+rcgen = { version = "0.14.10", default-features = false, features = ["ring"] }
 
 [dev-dependencies]
 # WAT (WebAssembly Text) parser for tests

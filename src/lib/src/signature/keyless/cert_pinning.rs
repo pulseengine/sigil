@@ -517,7 +517,7 @@ pub fn create_pinned_rustls_config(
 ) -> Result<Arc<rustls::ClientConfig>, WSError> {
     use rustls::ClientConfig;
 
-    let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
+    let crypto_provider = Arc::new(crate::tls_roots::tls_provider());
 
     // Create our custom certificate verifier with pinning
     let verifier = PinnedCertVerifier::new(pinning, crypto_provider.clone())?;
@@ -693,7 +693,7 @@ mod tests {
         let pins = vec!["a".repeat(64), "b".repeat(64)];
         let config = PinningConfig::custom(pins, "test-service".to_string());
 
-        let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
+        let crypto_provider = Arc::new(crate::tls_roots::tls_provider());
         let verifier = PinnedCertVerifier::new(config, crypto_provider);
 
         assert!(verifier.is_ok());
