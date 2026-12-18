@@ -32,7 +32,8 @@ All notable changes to sigil are documented here. The project follows
 ### Added
 
 - **`wsc-grant`: approval grants verified offline (FEAT-13, REQ-44..48).**
-  A new `no_std` + `alloc` crate on top of `wsc-dsse`. It verifies four
+  A new `no_std` + `alloc` crate on top of `wsc-dsse`. It is not on crates.io yet:
+  use a git dependency on the release tag. It verifies four
   DSSE payload types, each with exactly one Ed25519 signature whose keyid
   is the signer's kid (lowercase hex of the first 8 bytes of SHA-256 over
   the raw key):
