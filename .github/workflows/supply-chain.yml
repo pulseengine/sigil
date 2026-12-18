@@ -103,6 +103,10 @@ jobs:
 
   mutants:
     name: Mutation Testing
+    # Not on push: the merge queue has already mutated the same commit's diff, and
+    # whole-scope runs belong to the weekly schedule and manual dispatch (owner
+    # decision 20261217T175141-62cf84).
+    if: github.event_name != 'push'
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","linux","x64","lean-mem"]') || 'ubuntu-24.04' }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
