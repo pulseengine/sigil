@@ -121,8 +121,10 @@ pub enum GrantError {
     Stale,
     /// The revocation list's `seq` is below the caller's `min_seq`.
     SeqRollback,
-    /// The grant's `sub.agent` or `sub.session` is not the presenting
-    /// session the enforcer authenticated.
+    /// A key's `alg` is not one this version accepts (v1: `ed25519`).
+    UnsupportedAlg,
+    /// The grant's `sub.agent`, `sub.session` or `sub.host` is not the
+    /// presenting session the enforcer authenticated.
     Subject,
     /// A grant event names an enforcer or host other than the one its
     /// enforcer-report key is bound to in the key list.
@@ -206,11 +208,83 @@ pub fn check_span(kind: Kind, nbf: u64, exp: u64) -> Result<(), GrantError> {
     }
 }
 
-/// The kid of a raw 32-byte Ed25519 public key: lowercase hex of the first
-/// 8 bytes of its SHA-256.
-pub fn kid(public_key: &[u8; 32]) -> String {
-    let digest = Sha256::digest(public_key);
-    to_hex(&digest[..8])
+/// A signature algorithm a key may use. v1 accepts only Ed25519; any other
+/// `alg` value is [`GrantError::UnsupportedAlg`]. Keylist v2 is where a
+/// post-quantum or hybrid algorithm (and a policy of one valid signature
+/// per required algorithm) would be added; v1 keeps exactly one signature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Alg {
+    /// Ed25519 (RFC 8032), 32-byte public keys.
+    Ed25519,
+}
+
+impl Alg {
+    /// The wire name, as it appears in `alg`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Alg::Ed25519 => "ed25519",
+        }
+    }
+
+    /// Parse a wire name; anything but a v1 algorithm is rejected.
+    pub fn parse(name: &str) -> Result<Self, GrantError> {
+        match name {
+            "ed25519" => Ok(Alg::Ed25519),
+            _ => Err(GrantError::UnsupportedAlg),
+        }
+    }
+}
+
+/// A public key tagged with its algorithm, sized per algorithm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PublicKey {
+    /// A raw 32-byte Ed25519 public key.
+    Ed25519([u8; 32]),
+}
+
+impl PublicKey {
+    /// The key's algorithm.
+    pub const fn alg(&self) -> Alg {
+        match self {
+            PublicKey::Ed25519(_) => Alg::Ed25519,
+        }
+    }
+
+    /// The raw key bytes.
+    pub fn bytes(&self) -> &[u8] {
+        match self {
+            PublicKey::Ed25519(k) => k,
+        }
+    }
+
+    /// Parse lowercase hex of the size `alg` requires.
+    pub fn from_hex(alg: Alg, s: &str) -> Result<Self, GrantError> {
+        match alg {
+            Alg::Ed25519 => from_hex32(s)
+                .map(PublicKey::Ed25519)
+                .ok_or(GrantError::Invalid(
+                    "ed25519 public_key must be 64 lowercase hex",
+                )),
+        }
+    }
+}
+
+/// The kid of a public key: lowercase hex of the first 8 bytes of
+/// SHA-256(alg || 0x00 || key), where alg is the wire name in UTF-8 and key
+/// the raw key bytes. Keys of different algorithms never share a kid, and
+/// the root pin's algorithm is bound through its kid.
+///
+/// Known answer: for the RFC 8032 test-1 Ed25519 public key
+/// `d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a`
+/// the kid is `40302329e41f3cc7`.
+pub fn kid(public_key: &PublicKey) -> String {
+    let mut h = Sha256::new();
+    h.update(public_key.alg().name().as_bytes());
+    h.update([0u8]);
+    h.update(public_key.bytes());
+    to_hex(&h.finalize()[..8])
 }
 
 /// The last second at which a grant with this `exp` can still verify, so the
@@ -266,13 +340,13 @@ pub enum Purpose {
 /// stores it; the enforcer ships it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RootKey {
-    public_key: [u8; 32],
+    public_key: PublicKey,
     kid: String,
 }
 
 impl RootKey {
-    /// Pin a raw 32-byte Ed25519 public key as the root.
-    pub fn new(public_key: [u8; 32]) -> Self {
+    /// Pin a root public key; its algorithm is part of the pin.
+    pub fn new(public_key: PublicKey) -> Self {
         let kid = kid(&public_key);
         Self { public_key, kid }
     }
@@ -290,8 +364,8 @@ pub struct Key {
     pub kid: String,
     /// What the key may sign.
     pub purpose: Purpose,
-    /// Raw Ed25519 public key.
-    pub public_key: [u8; 32],
+    /// The public key and its algorithm.
+    pub public_key: PublicKey,
     /// Unix seconds; the key is valid from here.
     pub not_before: u64,
     /// Unix seconds; the key is valid up to and including here.
@@ -343,6 +417,7 @@ struct RawKeyList {
 struct RawKey {
     kid: String,
     purpose: Purpose,
+    alg: String,
     public_key: String,
     not_before: u64,
     not_after: u64,
@@ -379,9 +454,12 @@ fn open(envelope: &[u8], payload_type: &str) -> Result<(DsseEnvelope, String), G
     Ok((env, keyid))
 }
 
-fn check_signature(env: &DsseEnvelope, public_key: &[u8; 32]) -> Result<Vec<u8>, GrantError> {
-    let verifier =
-        Ed25519DsseVerifier::from_bytes(public_key).map_err(|_| GrantError::BadSignature)?;
+fn check_signature(env: &DsseEnvelope, public_key: &PublicKey) -> Result<Vec<u8>, GrantError> {
+    let verifier = match public_key {
+        PublicKey::Ed25519(k) => {
+            Ed25519DsseVerifier::from_bytes(k).map_err(|_| GrantError::BadSignature)?
+        }
+    };
     let payload = env
         .verify(&verifier)
         .map_err(|_| GrantError::BadSignature)?;
@@ -420,8 +498,7 @@ pub fn verify_key_list(
     }
     let mut keys: Vec<Key> = Vec::with_capacity(raw.keys.len());
     for rk in raw.keys {
-        let public_key = from_hex32(&rk.public_key)
-            .ok_or(GrantError::Invalid("public_key must be 64 lowercase hex"))?;
+        let public_key = PublicKey::from_hex(Alg::parse(&rk.alg)?, &rk.public_key)?;
         if public_key == root.public_key {
             return Err(GrantError::Invalid("a listed key must not be the root key"));
         }
@@ -680,6 +757,10 @@ pub struct Expect {
     pub agent: String,
     /// The session presenting the grant, as the enforcer authenticated it.
     pub session: String,
+    /// The host the presenting session runs on, as the enforcer authenticated
+    /// it. Not `host`: a zwinger on one host serves sessions from another.
+    /// Session ids are named per host, so the host completes the subject.
+    pub subject_host: String,
     /// For kiln: this instance's `sha256:<64 hex>` digest.
     pub instance_digest: Option<String>,
 }
@@ -808,8 +889,8 @@ fn check_claims(c: &GrantClaims) -> Result<(), GrantError> {
 /// Order: envelope and payloadType, exactly one signature, a grant-signer
 /// key from `keys` valid at `now`, the signature, payload size, strict
 /// parsing, the v1 rules, claims `kid` equal to the keyid, the time window
-/// with [`CLOCK_SKEW_SECS`], the audience, the subject (`sub.agent` and
-/// `sub.session` against the presenting session in `expect`), and for kiln
+/// with [`CLOCK_SKEW_SECS`], the audience, the subject (`sub.agent`,
+/// `sub.session` and `sub.host` against the presenting session in `expect`), and for kiln
 /// the instance digest. Returns the claims; the jti use counter, revocation
 /// lookup, scope matching and any policy on `act` are the caller's.
 pub fn verify_grant(
@@ -834,7 +915,10 @@ pub fn verify_grant(
     if claims.aud.enforcer != expect.enforcer || claims.aud.host != expect.host {
         return Err(GrantError::Audience);
     }
-    if claims.sub.agent != expect.agent || claims.sub.session != expect.session {
+    if claims.sub.agent != expect.agent
+        || claims.sub.session != expect.session
+        || claims.sub.host != expect.subject_host
+    {
         return Err(GrantError::Subject);
     }
     if claims.aud.enforcer == Enforcer::Kiln {
@@ -1036,8 +1120,13 @@ mod unit {
 
     #[test]
     fn kid_is_16_lower_hex_of_sha256_prefix() {
-        // SHA-256 of 32 zero bytes starts 66687aadf862bd77.
-        assert_eq!(kid(&[0u8; 32]), "66687aadf862bd77");
+        // The documented known answer: RFC 8032 test-1 public key.
+        let pk = PublicKey::from_hex(
+            Alg::Ed25519,
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+        )
+        .unwrap();
+        assert_eq!(kid(&pk), "40302329e41f3cc7");
     }
 
     #[test]
