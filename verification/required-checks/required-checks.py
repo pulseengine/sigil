@@ -219,6 +219,15 @@ def fetch_workflow_runs(repo, sha, event):
     return [json.loads(l) for l in stdout.splitlines() if l.strip()]
 
 
+def read_board(repo, sha, event, fetch_runs=fetch, fetch_wruns=fetch_workflow_runs):
+    """(check-runs, workflow runs). Workflow runs are read FIRST: once they are
+    all completed, the later check-run list holds every job's final conclusion.
+    In the other order a job could start and fail between the two reads (minutes
+    apart when one of them retries) and never be judged."""
+    wruns = fetch_wruns(repo, sha, event)
+    return fetch_runs(repo, sha), wruns
+
+
 GREEN_BOARD = [{"name": "Documentation claims hold", "status": "completed", "conclusion": "success"},
                {"name": "Kani varint", "status": "completed", "conclusion": "success"}]
 
@@ -366,6 +375,24 @@ def self_test():
         bad += not ok
         print(f"{'ok  ' if ok else 'FAIL'}  {name}: expected {expected!r} after {attempts} "
               f"attempt(s), got {got!r} after {len(calls)}")
+    # A `needs:`-gated job starts and fails between the two reads.
+    reads = []
+
+    def late_runs(*_):
+        reads.append("runs")
+        late = [{"name": "Late job", "status": "completed", "conclusion": "failure"}]
+        return GREEN_BOARD + (late if len(reads) > 1 else [])
+
+    def late_wruns(*_):
+        reads.append("wruns")
+        status = "completed" if len(reads) > 1 else "in_progress"
+        return [{"id": 1, "name": "CI", "status": status}]
+    runs, wruns = read_board("r", "s", None, late_runs, late_wruns)
+    got = classify(runs, workflow_runs=wruns)[0]
+    ok = got != "pass"
+    bad += not ok
+    print(f"{'ok  ' if ok else 'FAIL'}  a job that fails between the two reads is "
+          f"never a pass: got {got}")
     cases = ([(n, r, (), None, None, e) for n, r, e in SELF_TEST_CASES]
              + [(n, r, w, i, None, e) for n, r, w, i, e in WORKFLOW_CASES]
              + [(n, r, (), None, ev, e) for n, r, ev, e in EVENT_CASES])
@@ -376,7 +403,7 @@ def self_test():
         bad += not ok
         print(f"{'ok  ' if ok else 'FAIL'}  {name}: expected {expected}, got {got}"
               + (f"  [{'; '.join(reasons)}]" if not ok and reasons else ""))
-    total = len(cases) + len(CLOCK_CASES) + len(RETRY_CASES)
+    total = len(cases) + len(CLOCK_CASES) + len(RETRY_CASES) + 1
     print(f"\n{total - bad}/{total} decision cases hold.")
     return 1 if bad else 0
 
@@ -406,8 +433,7 @@ def main():
     clock = {}
     while True:
         try:
-            runs = fetch(a.repo, a.sha)
-            wruns = fetch_workflow_runs(a.repo, a.sha, event)
+            runs, wruns = read_board(a.repo, a.sha, event)
         except Exception as e:
             # Fail closed. The audit's finding is that a classifier's error path
             # is usually its permissive branch.
