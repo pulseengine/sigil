@@ -12,11 +12,12 @@ use std::time::Duration;
 
 // List of crates to publish in dependency order.
 // wsc-verify-core and wsc-attestation MUST precede wsc (wsc depends on both);
-// wsc-cli depends on wsc. wsc-grant depends only on wsc-dsse and goes last, so
-// a missing crates.io publisher entry for it cannot block the others.
+// wsc-cli depends on wsc. wsc-grant is left out for v0.14.0 (owner decision
+// 20261218T022710-4bb3fc): crates.io accepts a trusted publisher only for a crate
+// that already exists, so OIDC cannot publish its first version.
 // wsc-component/wsc-crypto are not deps of any published
 // crate, so they are intentionally not published.
-const CRATES_TO_PUBLISH: &[&str] = &["wsc-verify-core", "wsc-attestation", "wsc-dsse", "wsc", "wsc-cli", "wsc-grant"];
+const CRATES_TO_PUBLISH: &[&str] = &["wsc-verify-core", "wsc-attestation", "wsc-dsse", "wsc", "wsc-cli"];
 
 struct Workspace {
     version: String,
@@ -69,7 +70,7 @@ fn main() {
     let cli_crate = read_crate(Some(&ws), "./src/cli/Cargo.toml".as_ref());
     crates.push(cli_crate);
 
-    // Add approval-grant crate (depends on wsc-dsse only; last on purpose)
+    // Add approval-grant crate (depends on wsc-dsse only; not in CRATES_TO_PUBLISH yet)
     let grant_crate = read_crate(Some(&ws), "./src/grant/Cargo.toml".as_ref());
     crates.push(grant_crate);
 
