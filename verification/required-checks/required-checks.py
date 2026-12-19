@@ -64,6 +64,7 @@ Exit: 0 = mergeable · 1 = a check failed, is missing, or never finished · 2 = 
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -171,17 +172,37 @@ def stalled(clock, runs, now, deadline_secs, self_name=SELF):
     return sorted(out)
 
 
+# Waits between attempts of one `gh api` call: 6 attempts over about 8 minutes.
+RETRY_DELAYS = (15, 30, 60, 120, 240)
+
+# Only a server error or a network failure is worth another attempt. A 4xx (bad
+# token, wrong repository) is an answer, and fails at once.
+TRANSIENT = re.compile(
+    r"HTTP 5\d\d|error connecting to|connection re(?:set|fused)|no such host"
+    r"|timeout|timed out|unexpected EOF", re.IGNORECASE)
+
+
+def gh_api(args, run=subprocess.run, sleep=time.sleep):
+    """stdout of one `gh api` call. Retries transient failures a bounded number
+    of times, discarding partial output; then raises, so the caller fails closed."""
+    for delay in (*RETRY_DELAYS, None):
+        out = run(["gh", "api", *args], capture_output=True, text=True)
+        if out.returncode == 0:
+            return out.stdout
+        err = f"gh api failed ({out.returncode}): {out.stderr.strip()[:400]}"
+        if delay is None or not TRANSIENT.search(out.stderr):
+            raise RuntimeError(err)
+        print(f"{err}; retrying in {delay}s", flush=True)
+        sleep(delay)
+
+
 def fetch(repo, sha):
     """All check-runs for a commit, paginated. Any failure raises."""
-    out = subprocess.run(
-        ["gh", "api", "--paginate", f"repos/{repo}/commits/{sha}/check-runs",
-         "--jq", ".check_runs[] | {name, status, conclusion}"],
-        capture_output=True, text=True,
-    )
-    if out.returncode != 0:
-        raise RuntimeError(f"gh api failed ({out.returncode}): {out.stderr.strip()[:400]}")
+    stdout = gh_api(
+        ["--paginate", f"repos/{repo}/commits/{sha}/check-runs",
+         "--jq", ".check_runs[] | {name, status, conclusion}"])
     runs = []
-    for line in out.stdout.splitlines():
+    for line in stdout.splitlines():
         line = line.strip()
         if line:
             runs.append(json.loads(line))
@@ -193,13 +214,18 @@ def fetch_workflow_runs(repo, sha, event):
     q = f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100"
     if event:
         q += f"&event={event}"
-    out = subprocess.run(
-        ["gh", "api", "--paginate", q, "--jq", ".workflow_runs[] | {id, name, status}"],
-        capture_output=True, text=True,
-    )
-    if out.returncode != 0:
-        raise RuntimeError(f"gh api failed ({out.returncode}): {out.stderr.strip()[:400]}")
-    return [json.loads(l) for l in out.stdout.splitlines() if l.strip()]
+    stdout = gh_api(
+        ["--paginate", q, "--jq", ".workflow_runs[] | {id, name, status}"])
+    return [json.loads(l) for l in stdout.splitlines() if l.strip()]
+
+
+def read_board(repo, sha, event, fetch_runs=fetch, fetch_wruns=fetch_workflow_runs):
+    """(check-runs, workflow runs). Workflow runs are read FIRST: once they are
+    all completed, the later check-run list holds every job's final conclusion.
+    In the other order a job could start and fail between the two reads (minutes
+    apart when one of them retries) and never be judged."""
+    wruns = fetch_wruns(repo, sha, event)
+    return fetch_runs(repo, sha), wruns
 
 
 GREEN_BOARD = [{"name": "Documentation claims hold", "status": "completed", "conclusion": "success"},
@@ -309,6 +335,23 @@ CLOCK_CASES = [
 ]
 
 
+# (name, (returncode, stdout, stderr) per attempt; the last one repeats,
+#  expected stdout or None for "raises", expected number of attempts)
+_503 = (1, "", "gh: No server is currently available (HTTP 503)")
+RETRY_CASES = [
+    ("one 503, then success -> the successful answer", [_503, (0, "ok", "")], "ok", 2),
+    ("only 503s -> raises after the last attempt", [_503], None, len(RETRY_DELAYS) + 1),
+    ("one network error, then success -> the successful answer",
+     [(1, "", "error connecting to api.github.com"), (0, "ok", "")], "ok", 2),
+    ("partial output of a failed attempt is discarded",
+     [(1, "partial", "gh: HTTP 502"), (0, "ok", "")], "ok", 2),
+    ("a 404 is an answer -> raises on the first attempt",
+     [(1, "", "gh: Not Found (HTTP 404)"), (0, "ok", "")], None, 1),
+    ("an unrecognised error -> raises on the first attempt",
+     [(1, "", "something else"), (0, "ok", "")], None, 1),
+]
+
+
 def self_test():
     bad = 0
     for name, polls, deadline, expected in CLOCK_CASES:
@@ -318,6 +361,38 @@ def self_test():
         ok = got == expected
         bad += not ok
         print(f"{'ok  ' if ok else 'FAIL'}  {name}: expected stalled {expected}, got {got}")
+    for name, replies, expected, attempts in RETRY_CASES:
+        calls = []
+
+        def run(cmd, **_):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, *replies[min(len(calls), len(replies)) - 1])
+        try:
+            got = gh_api(["x"], run=run, sleep=lambda _: None)
+        except RuntimeError:
+            got = None
+        ok = got == expected and len(calls) == attempts
+        bad += not ok
+        print(f"{'ok  ' if ok else 'FAIL'}  {name}: expected {expected!r} after {attempts} "
+              f"attempt(s), got {got!r} after {len(calls)}")
+    # A `needs:`-gated job starts and fails between the two reads.
+    reads = []
+
+    def late_runs(*_):
+        reads.append("runs")
+        late = [{"name": "Late job", "status": "completed", "conclusion": "failure"}]
+        return GREEN_BOARD + (late if len(reads) > 1 else [])
+
+    def late_wruns(*_):
+        reads.append("wruns")
+        status = "completed" if len(reads) > 1 else "in_progress"
+        return [{"id": 1, "name": "CI", "status": status}]
+    runs, wruns = read_board("r", "s", None, late_runs, late_wruns)
+    got = classify(runs, workflow_runs=wruns)[0]
+    ok = got != "pass"
+    bad += not ok
+    print(f"{'ok  ' if ok else 'FAIL'}  a job that fails between the two reads is "
+          f"never a pass: got {got}")
     cases = ([(n, r, (), None, None, e) for n, r, e in SELF_TEST_CASES]
              + [(n, r, w, i, None, e) for n, r, w, i, e in WORKFLOW_CASES]
              + [(n, r, (), None, ev, e) for n, r, ev, e in EVENT_CASES])
@@ -328,7 +403,7 @@ def self_test():
         bad += not ok
         print(f"{'ok  ' if ok else 'FAIL'}  {name}: expected {expected}, got {got}"
               + (f"  [{'; '.join(reasons)}]" if not ok and reasons else ""))
-    total = len(cases) + len(CLOCK_CASES)
+    total = len(cases) + len(CLOCK_CASES) + len(RETRY_CASES) + 1
     print(f"\n{total - bad}/{total} decision cases hold.")
     return 1 if bad else 0
 
@@ -358,8 +433,7 @@ def main():
     clock = {}
     while True:
         try:
-            runs = fetch(a.repo, a.sha)
-            wruns = fetch_workflow_runs(a.repo, a.sha, event)
+            runs, wruns = read_board(a.repo, a.sha, event)
         except Exception as e:
             # Fail closed. The audit's finding is that a classifier's error path
             # is usually its permissive branch.
