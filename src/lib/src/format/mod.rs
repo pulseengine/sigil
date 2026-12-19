@@ -1,4 +1,7 @@
-//! Format-agnostic artifact signing and verification.
+//! Format-agnostic artifact parsing, hashing and signing.
+//!
+//! Verification exists for WASM only. ELF and MCUboot signing is experimental;
+//! see the limits in [`elf`] and [`mcuboot`].
 //!
 //! Provides a trait-based abstraction for signing different artifact formats
 //! (WASM, ELF, MCUboot) with the same Ed25519 signing core.

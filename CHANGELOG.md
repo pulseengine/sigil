@@ -5,6 +5,17 @@ All notable changes to sigil are documented here. The project follows
 
 ## [Unreleased]
 
+### Known limitations
+
+- ELF and MCUboot signing (`wsc sign --format elf|mcuboot`) is experimental.
+  `wsc verify` does not check these signatures, and the MCUboot bootloader does
+  not accept the mcuboot one: sigil signs its own format. `wsc sign` now prints
+  this as a warning, and `wsc verify --format elf|mcuboot` exits 1 with "not
+  supported" (it printed "Unsupported module type"). `wsc verify` also rejects
+  an unknown `--format` value, which it ignored before.
+  *Falsification:* `wsc sign --format mcuboot` succeeding without the warning,
+  or `wsc verify --format elf` reporting anything but "not supported".
+
 ### Security
 
 - ecdsa 0.17.0 -> 0.17.1 in every lockfile (Cargo.lock, fuzz, examples/wasmtime-loader)
