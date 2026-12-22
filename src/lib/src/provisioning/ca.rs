@@ -1063,7 +1063,8 @@ mod tests {
         let ca = PrivateCA::create_root(config).unwrap();
 
         // Save to temp directory
-        let temp_dir = std::env::temp_dir().join("wsc_test_ca_perms");
+        let temp_dir =
+            std::env::temp_dir().join(format!("wsc_test_ca_perms_{}", std::process::id()));
         ca.save_to_directory(&temp_dir).unwrap();
 
         // Verify private key has secure permissions (0600)
@@ -1092,7 +1093,8 @@ mod tests {
         let config = CAConfig::new("Test Corp", "Test Root CA");
         let ca = PrivateCA::create_root(config).unwrap();
 
-        let temp_dir = std::env::temp_dir().join("wsc_test_ca_no_world");
+        let temp_dir =
+            std::env::temp_dir().join(format!("wsc_test_ca_no_world_{}", std::process::id()));
         ca.save_to_directory(&temp_dir).unwrap();
 
         let key_path = temp_dir.join("ca.key");

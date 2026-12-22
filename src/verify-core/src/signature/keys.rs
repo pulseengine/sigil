@@ -670,7 +670,7 @@ mod tests {
     #[test]
     fn test_public_key_to_from_file() {
         let kp = create_test_keypair();
-        let temp_file = std::env::temp_dir().join("test_pk.key");
+        let temp_file = std::env::temp_dir().join(format!("test_pk_{}.key", std::process::id()));
 
         // Write to file
         kp.pk.to_file(&temp_file).unwrap();
@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn test_secret_key_to_from_file() {
         let kp = create_test_keypair();
-        let temp_file = std::env::temp_dir().join("test_sk.key");
+        let temp_file = std::env::temp_dir().join(format!("test_sk_{}.key", std::process::id()));
 
         // Write to file
         kp.sk.to_file(&temp_file).unwrap();
@@ -721,7 +721,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let kp = create_test_keypair();
-        let temp_file = std::env::temp_dir().join("test_sk_perms.key");
+        let temp_file =
+            std::env::temp_dir().join(format!("test_sk_perms_{}.key", std::process::id()));
 
         // Write secret key
         kp.sk.to_file(&temp_file).unwrap();
@@ -745,7 +746,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let kp = create_test_keypair();
-        let temp_file = std::env::temp_dir().join("test_sk_no_world.key");
+        let temp_file =
+            std::env::temp_dir().join(format!("test_sk_no_world_{}.key", std::process::id()));
 
         // Write secret key
         kp.sk.to_file(&temp_file).unwrap();
@@ -773,7 +775,8 @@ mod tests {
 
         let kp1 = create_test_keypair();
         let kp2 = create_test_keypair();
-        let temp_file = std::env::temp_dir().join("test_sk_overwrite.key");
+        let temp_file =
+            std::env::temp_dir().join(format!("test_sk_overwrite_{}.key", std::process::id()));
 
         // Write first key
         kp1.sk.to_file(&temp_file).unwrap();
@@ -806,7 +809,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let kp = create_test_keypair();
-        let temp_file = std::env::temp_dir().join("test_sk_insecure_read.key");
+        let temp_file =
+            std::env::temp_dir().join(format!("test_sk_insecure_read_{}.key", std::process::id()));
 
         // Create file with insecure permissions manually
         std::fs::write(&temp_file, kp.sk.to_bytes()).unwrap();

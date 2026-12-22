@@ -704,9 +704,43 @@ mod tests {
         assert!(format!("{:?}", verifier).contains("PinnedCertVerifier"));
     }
 
-    // NOTE: Tests for WSC_REQUIRE_CERT_PINNING env var cannot be included
-    // because the codebase has #![forbid(unsafe_code)] and env var manipulation
-    // requires unsafe. The check_pinning_requirement() function is manually tested.
+    /// `WSC_REQUIRE_CERT_PINNING=1` turns a missing pin set into an error; any
+    /// other value only warns. Setting an environment variable in-process is
+    /// unsafe, so this test re-runs itself in a child process per value.
+    #[cfg(not(target_os = "wasi"))]
+    #[test]
+    fn test_require_cert_pinning_refuses_to_run_unpinned() {
+        const VAR: &str = "WSC_REQUIRE_CERT_PINNING";
+        const EXPECT: &str = "WSC_TEST_EXPECT_PINNING_REQUIRED";
+        const NAME: &str = "signature::keyless::cert_pinning::tests::\
+                            test_require_cert_pinning_refuses_to_run_unpinned";
+
+        if let Ok(expect) = std::env::var(EXPECT) {
+            let required = expect == "yes";
+            let direct = check_pinning_requirement("fulcio.sigstore.dev");
+            let agent = super::super::transport::create_agent_with_optional_pinning(None);
+            assert_eq!(direct.is_err(), required, "check_pinning_requirement");
+            assert_eq!(agent.is_err(), required, "agent without pins");
+            return;
+        }
+        for (value, expect) in [(Some("1"), "yes"), (Some("0"), "no"), (None, "no")] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args([NAME, "--exact", "--nocapture"])
+                .env(EXPECT, expect);
+            match value {
+                Some(v) => child.env(VAR, v),
+                None => child.env_remove(VAR),
+            };
+            let out = child.output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && text.contains("1 passed"),
+                "{VAR}={value:?}: {text}{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
 
     #[test]
     fn test_pinning_with_multiple_certs() {
