@@ -89,17 +89,20 @@ use rustls::{DigitallySignedStruct, Error as TlsError, SignatureScheme};
 /// Sigstore uses Google Trust Services certificates (GTS Root R1 -> GTS WR3 -> fulcio.sigstore.dev)
 /// We pin the leaf SPKI and the intermediate CA SPKI for defense in depth.
 const FULCIO_PRODUCTION_PINS: &[&str] = &[
-    // fulcio.sigstore.dev leaf SPKI (added 2026-11-08, #185; fetched
-    // 2026-11-08T12:08Z via `openssl s_client -showcerts`, subject
+    // fulcio.sigstore.dev leaf SPKI (added 2026-12-22, #447; fetched
+    // 2026-12-22 via `openssl s_client -showcerts`, 6 of 6 connections
+    // served this leaf, and a certificate transparency monitor lists the
+    // same key for this host, issued by the WR3 key below: subject
     // CN = fulcio.sigstore.dev, SAN DNS:fulcio.sigstore.dev, issuer =
-    // Google Trust Services / WR3, notAfter 2027-01-22; leaf verifies
-    // against the system trust store through the presented WR3 + GTS Root
-    // R1. Same value the cert-pin watchdog reported since 2026-11-0x.)
+    // Google Trust Services / WR3, notBefore 2026-12-20, notAfter
+    // 2027-02-03; `openssl verify` OK against the system trust store
+    // through the presented WR3 + GTS Root R1. The watchdog has reported
+    // this value since 2026-12-21.)
+    "908d6f162f6c44fd917015c519c65ba244d711aa8682300c93da5c9ebdfb47f8",
+    // fulcio.sigstore.dev previous leaf SPKI (added 2026-11-08, #185;
+    // kept for rollback; drop on the next refresh. e30da317… from
+    // 2026-05 dropped here.)
     "8c9ee4b115f6c93861eaa47f43987513a8073d6be07306c04edbaf52c3412483",
-    // fulcio.sigstore.dev previous leaf SPKI (added 2026-05-19, #117;
-    // kept for rollback; drop on the next refresh. 6611c54b… from
-    // 2026-04 dropped here.)
-    "e30da317897121cb8fba4b1285d4d51207dfbe6272c245bc1c19694317658275",
     // Google Trust Services WR3 intermediate CA SPKI (unchanged across
     // every leaf rotation so far; re-observed 2026-11-08, notAfter
     // 2029-02-20.)
