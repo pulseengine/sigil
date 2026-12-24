@@ -25,6 +25,15 @@ use std::path::Path;
 
 mod docs;
 
+/// Said in `sign --help` and as a warning whenever a non-WASM file is signed.
+macro_rules! non_wasm_signing_limits {
+    () => {
+        "elf and mcuboot signing is experimental: `wsc verify` does not check \
+         these signatures, and the MCUboot bootloader does not accept the \
+         mcuboot one."
+    };
+}
+
 /// Helper function to create a file with parent directories
 fn create_file_with_dirs(path: impl AsRef<Path>) -> Result<File, WSError> {
     let path = path.as_ref();
@@ -180,9 +189,13 @@ fn start() -> Result<(), WSError> {
                         .value_name("format")
                         .long("format")
                         .short('f')
-                        .help("Artifact format: wasm (default), elf, mcuboot. \
-                               Required for non-WASM formats. Auto-detection is \
-                               validated against this flag when provided (SC-15)."),
+                        .help(concat!(
+                            "Artifact format: wasm (default), elf, mcuboot. \
+                             Required for non-WASM formats. Auto-detection is \
+                             validated against this flag when provided (SC-15). \
+                             Note: ",
+                            non_wasm_signing_limits!()
+                        )),
                 )
                 .arg(
                     Arg::new("keyless")
@@ -246,7 +259,7 @@ fn start() -> Result<(), WSError> {
                         .value_name("format")
                         .long("format")
                         .short('f')
-                        .help("Artifact format: wasm (default), elf, mcuboot"),
+                        .help("Artifact format. Only wasm can be verified"),
                 )
                 .arg(
                     Arg::new("in")
@@ -837,6 +850,8 @@ fn start() -> Result<(), WSError> {
                 .ok_or(WSError::UsageError("Missing secret key file"))?;
             let sk = SecretKey::from_file(sk_file)?;
 
+            eprintln!(concat!("warning: ", non_wasm_signing_limits!()));
+
             /// Sign a hash with domain separation using the raw Ed25519 key.
             fn sign_hash(sk: &SecretKey, hash: &[u8; 32], ft: wsc::format::FormatType) -> Vec<u8> {
                 let mut msg = Vec::new();
@@ -953,6 +968,14 @@ fn start() -> Result<(), WSError> {
     } else if let Some(matches) = matches.subcommand_matches("verify") {
         let input_file = matches.get_one::<String>("in").map(|s| s.as_str());
         let input_file = input_file.ok_or(WSError::UsageError("Missing input file"))?;
+
+        if let Some(fmt) = matches.get_one::<String>("format") {
+            if wsc::format::FormatType::from_str(fmt)? != wsc::format::FormatType::Wasm {
+                return Err(WSError::UsageError(
+                    "Verifying elf and mcuboot signatures is not supported. Only wasm can be verified.",
+                ));
+            }
+        }
 
         if matches.get_flag("keyless") {
             // Keyless verification path

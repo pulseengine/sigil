@@ -1,7 +1,9 @@
-//! ELF binary signing and verification.
+//! ELF binary parsing and signing (experimental).
 //!
 //! Implements the SignableArtifact trait for ELF (Executable and Linkable Format)
-//! binaries. Signatures are embedded in a `.sigil` note section.
+//! binaries. `wsc sign` writes the signature to a separate `.sig` file;
+//! embedding it in a `.sigil` note section is not implemented. `wsc verify`
+//! does not check it.
 //!
 //! Security constraints (from STPA-Sec analysis):
 //! - SC-12: Validate section header consistency before signing

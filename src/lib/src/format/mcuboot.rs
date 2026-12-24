@@ -1,7 +1,10 @@
-//! MCUboot firmware image signing and verification.
+//! MCUboot firmware image parsing and signing (experimental).
 //!
-//! Implements the SignableArtifact trait for MCUboot firmware images.
-//! Signatures are stored in the MCUboot TLV (Type-Length-Value) trailer.
+//! Implements the SignableArtifact trait for MCUboot firmware images. The
+//! signature is stored in the MCUboot TLV (Type-Length-Value) trailer, but it
+//! is sigil's own format: it covers a domain prefix plus the SHA-256 of the
+//! image, and the trailer has no SHA-256 or key-hash entry. The MCUboot
+//! bootloader does not accept it, and `wsc verify` does not check it.
 //!
 //! Security constraints (from STPA-Sec analysis):
 //! - SC-13: Independently verify image size before signing
