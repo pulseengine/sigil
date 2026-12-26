@@ -1528,6 +1528,40 @@ mod tests {
         assert!(err.contains("Computed root hash does not match"), "{err}");
     }
 
+    /// The checkpoint origin must be "rekor.sigstore.dev - <tree id>" with the
+    /// tree id of the entry's own UUID. Each rejection changes one thing.
+    #[test]
+    fn test_checkpoint_origin_must_name_this_log_and_tree() {
+        const TREE: u64 = 1193050959916656506;
+        let uuid = format!("{TREE:016x}{}", "00".repeat(32));
+        let check = |origin: &str| {
+            let (_, mut cp) = signed_checkpoint();
+            cp.note.origin = origin.to_string();
+            RekorKeyring::validate_checkpoint_origin(&cp, &uuid)
+        };
+
+        check(&format!("rekor.sigstore.dev - {TREE}")).expect("genuine origin");
+        for (origin, cause) in [
+            (format!("rekor.example.com - {TREE}"), "origin hostname"),
+            ("rekor.sigstore.dev - 1".to_string(), "tree ID mismatch"),
+            ("rekor.sigstore.dev".to_string(), "origin format"),
+            (format!("rekor.sigstore.dev - {TREE} - x"), "origin format"),
+        ] {
+            let err = check(&origin).expect_err(&origin).to_string();
+            assert!(err.contains(cause), "{origin}: {err}");
+        }
+    }
+
+    /// The same check through the public path: the genuine entry, filed under
+    /// another tree's UUID, is rejected although proof and signature are intact.
+    #[test]
+    fn test_fixture_rejects_entry_from_another_tree() {
+        let mut entry = fixture_entry();
+        entry.uuid = format!("{}{}", "0".repeat(16), &entry.uuid[16..]);
+        let err = inclusion_err(&embedded(), &entry);
+        assert!(err.contains("tree ID mismatch"), "{err}");
+    }
+
     // rivet: verifies REQ-40
     #[test]
     fn test_fixture_rejects_missing_proof() {

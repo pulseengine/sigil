@@ -439,7 +439,8 @@ mod tests {
     #[test]
     fn test_file_trust_store() {
         let bundle = create_test_bundle();
-        let path = std::env::temp_dir().join("test-bundle-storage.json");
+        let path =
+            std::env::temp_dir().join(format!("test-bundle-storage_{}.json", std::process::id()));
 
         // Save and load
         std::fs::write(&path, bundle.to_json().unwrap()).unwrap();
