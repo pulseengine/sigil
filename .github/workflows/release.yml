@@ -56,7 +56,7 @@ jobs:
 
     - name: Generate compliance report
       id: report
-      uses: pulseengine/rivet/.github/actions/compliance@3422f42e8461b17ec08dcfb6be215535cc9ede38 # v0.43.3
+      uses: pulseengine/rivet/.github/actions/compliance@0ab5ee10ecdd3a6b9e92f1116a984f65e9c7cb7d # v0.44.1
       with:
         theme: dark
         # The rivet BINARY the action downloads. Must equal the action tag
@@ -129,7 +129,7 @@ jobs:
     # logged "1.96.1 ... overridden by rust-toolchain.toml"). Keep the two in
     # step; the check below fails the job if they drift.
     - name: Install Rust
-      uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11-15
+      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-11-15
       with:
         toolchain: 1.100.0
         targets: ${{ matrix.target }}
@@ -247,7 +247,7 @@ jobs:
     # Nix is required for rules_rocq_rust toolchain registered in MODULE.bazel
     # (Bazel evaluates all toolchains during loading, even for non-Rocq builds)
     - name: Install Nix
-      uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       with:
         nix_path: nixpkgs=channel:nixos-unstable
 
@@ -263,12 +263,12 @@ jobs:
     # signer) and the SBOM step build with it. The Bazel WASM components use
     # rules_rust's own toolchain, pinned in MODULE.bazel `rust.toolchain`.
     - name: Install Rust
-      uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11-15
+      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-11-15
       with:
         toolchain: 1.100.0
 
     - name: Install Cosign
-      uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       with:
         cosign-release: 'v2.4.1'
 
